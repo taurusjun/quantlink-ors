@@ -104,33 +104,6 @@ extern int iInstrumentID;
 
 /******************* ADMIN STUFF ****************************/
 
-namespace {
-
-std::string instrumentStatusName(char status) {
-    switch (status) {
-        case THOST_FTDC_IS_BeforeTrading:
-            return "before_trading";
-        case THOST_FTDC_IS_NoTrading:
-            return "no_trading";
-        case THOST_FTDC_IS_Continous:
-            return "continuous_trading";
-        case THOST_FTDC_IS_AuctionOrdering:
-            return "auction_ordering";
-        case THOST_FTDC_IS_AuctionBalance:
-            return "auction_balance";
-        case THOST_FTDC_IS_AuctionMatch:
-            return "auction_match";
-        case THOST_FTDC_IS_Closed:
-            return "closed";
-        case THOST_FTDC_IS_TransactionProcessing:
-            return "transaction_processing";
-        default:
-            return "unknown";
-    }
-}
-
-}  // namespace
-
 void ORSServer::registerStats()
 {
     ::ors::metrics().init(
@@ -167,6 +140,7 @@ ORSServer::ORSServer(::ors::OrsConfig config, ::ors::OrsTransport& transport,
                      MDHandler& mdHandler,
                      ::ors::md::MarketUpdateNew& marketUpdate)
     : config_(std::move(config)),
+      instrumentUniverse_(config_.instruments),
       transport_(transport),
       mdHandler_(mdHandler),
       marketUpdate_(marketUpdate),
@@ -668,94 +642,101 @@ void ORSServer::RejectOrder(::ors::infra::RequestMsg *req, const char *reason)
 
 void ORSServer::OnRtnInstrumentStatus(CThostFtdcInstrumentStatusField *pInstrumentStatus)
 {
-    MasterData data;
-    if (pInstrumentStatus == NULL)
-    {
-        log::warn("ors.instrument.status",
-                  {{"message", "instrument status update without instrument"}});
-        return;
-    }
-    log::info("ors.instrument.status",
-              {{"type", "market_data"},
-               {"instrument", pInstrumentStatus->InstrumentID},
-               {"exchange_id", pInstrumentStatus->ExchangeID},
-               {"instrument_status", instrumentStatusName(pInstrumentStatus->InstrumentStatus)},
-               {"instrument_status_code", static_cast<int>(
-                    static_cast<unsigned char>(pInstrumentStatus->InstrumentStatus))},
-               {"message", "instrument status update"}});
-    if (m_symbolMap.find(std::string(pInstrumentStatus->InstrumentID)) == m_symbolMap.end())
-    {
-        strcpy(data.ScripCode, pInstrumentStatus->InstrumentID);
-        // data.RoundLot = pInstrumentStatus->VolumeMultiple;
-        data.RoundLot = 1;
-        data.DecimalLocator = 1;
-        data.Factor = 1;
-        data.DPRHigh = 0;
-        data.DPRLow = 0;
-        data.Price = 0;
-        // strcpy(data.ExpiryDate, pInstrumentStatus->ExpireDate);
-        // strcpy(data.InstrumentCode, pInstrumentStatus->InstrumentName);
-        strcpy(data.OptionType, "XX");
-        data.StrikePrice = -1;
-        strcpy(data.ExchangeID, pInstrumentStatus->ExchangeID);
-        // data.MaxMarketOrderVolume = pInstrumentStatus->MaxMarketOrderVolume;
-        // data.MinMarketOrderVolume = pInstrumentStatus->MinMarketOrderVolume;
-        // data.MaxLimitOrderVolume = pInstrumentStatus->MaxLimitOrderVolume;
-        // data.MinLimitOrderVolume = pInstrumentStatus->MinLimitOrderVolume;
-        // data.PriceTick = pInstrumentStatus->PriceTick;
-        data.PriceTick = 0.1;
-        data.IsTrading = true;
-        data.NetPositon = 0;
-        // strcpy(ppInstrumentStatusID[iInstrumentID++], pInstrumentStatus->InstrumentID);
-
-        log::info("ors.instrument.definition",
-                  {{"instrument", data.ScripCode},
-                   {"round_lot_for_value_calc", static_cast<std::uint64_t>(data.RoundLot)},
-                   {"price_factor", data.Factor},
-                   {"exchange_id", data.ExchangeID},
-                   {"message", "instrument definition loaded"}});
-        m_symbolMap[std::string(pInstrumentStatus->InstrumentID)] = data;
-    }
-    /*
-     if(bIsLast)
-     {
-     std::cout << "Last record found TODO write to file to keep track of contracts" << std::endl;
-     //std::string symbolList("/home/piyush/ORS_CHINA/config/Scrips.bcp");
-     if(fpContractFile.good())
-     {
-     fpContractFile.close();
-     }
-     rms_.impl().setExchangeInstrDefinitionMap(m_symbolMap, true, true ,true);
-     }
-     */
+    (void)pInstrumentStatus;
 }
 
-void ORSServer::ReqQryInstrument(char *szInstrumentID)
+void ORSServer::ReqQryInstrument()
+{
+    if (instrumentUniverse_.all()) {
+        queryInstrument("");
+        return;
+    }
+    queryNextWhitelistInstrument();
+}
+
+void ORSServer::queryInstrument(const std::string &instrumentId)
 {
     log::info("ors.instrument.query",
-              {{"message", "instrument query requested"}});
+              {{"instrument", instrumentId},
+               {"message", "instrument query requested"}});
     CThostFtdcQryInstrumentField req;
     memset(&req, 0, sizeof(req));
-    if (szInstrumentID == NULL)
-    {
-        strcpy(req.InstrumentID, "");
+    if (!instrumentId.empty()) {
+        strncpy(req.InstrumentID, instrumentId.c_str(),
+                sizeof(req.InstrumentID) - 1);
     }
-    else
-    {
-        strcpy(req.InstrumentID, szInstrumentID);
-    }
-    int iResult = m_pUserTradeApi->ReqQryInstrument(&req, ++m_iRequestID);
+    const int iResult = m_pUserTradeApi->ReqQryInstrument(&req, ++m_iRequestID);
     tempTimeStamp = ::ors::nowNanos();
     if (!iResult) {
         log::info("ors.instrument.query",
-                  {{"result", iResult},
+                  {{"instrument", instrumentId},
+                   {"result", iResult},
                    {"message", "instrument query accepted"}});
-    } else {
-        log::error("ors.instrument.query",
-                   {{"result", iResult},
-                    {"message", "instrument query rejected"}});
         return;
     }
+    log::error("ors.instrument.query",
+               {{"instrument", instrumentId},
+                {"result", iResult},
+                {"message", "instrument query rejected"}});
+    blockStartup("instrument query rejected", std::to_string(iResult));
+}
+
+void ORSServer::queryNextWhitelistInstrument()
+{
+    const std::vector<std::string> &whitelist = instrumentUniverse_.whitelist();
+    if (nextWhitelistIndex_ >= whitelist.size()) {
+        finalizeInstrumentQuery();
+        return;
+    }
+    const std::string instrument = whitelist[nextWhitelistIndex_++];
+    queryInstrument(instrument);
+}
+
+void ORSServer::finalizeInstrumentQuery()
+{
+    if (instrumentQueryFinalized_) {
+        return;
+    }
+    instrumentQueryFinalized_ = true;
+
+    if (instrumentUniverse_.all()) {
+        if (m_symbolMap.empty()) {
+            blockStartup("instrument query returned no real futures", "");
+            return;
+        }
+    } else if (!instrumentUniverse_.complete()) {
+        std::string missing;
+        for (const std::string &instrument : instrumentUniverse_.missing()) {
+            if (!missing.empty()) {
+                missing += ",";
+            }
+            missing += instrument;
+        }
+        blockStartup("instrument whitelist missing", missing);
+        return;
+    }
+
+    log::info("ors.instrument.universe",
+              {{"mode", instrumentUniverse_.all() ? "all" : "whitelist"},
+               {"count", m_symbolMap.size()},
+               {"message", "instrument universe ready"}});
+    m_pUserMDSpi->SubscribeMarketData();
+    rms_.impl().setExchangeInstrDefinitionMap(m_symbolMap, true, true, false);
+    ReqQryPosition();
+}
+
+void ORSServer::blockStartup(const std::string &reason, const std::string &detail)
+{
+    startupBlocked_.store(true);
+    m_connected.store(false);
+    readyCv_.notify_all();
+    log::error("ors.startup.blocked",
+               {{"type", "system"},
+                {"account_id", config_.accountId},
+                {"severity", "P1"},
+                {"reason", reason},
+                {"detail", detail},
+                {"message", "ORS startup blocked; manual intervention required"}});
 }
 
 void ORSServer::ReqQryPosition()
@@ -765,65 +746,58 @@ void ORSServer::ReqQryPosition()
 
 void ORSServer::OnRspQryInstrument(CThostFtdcInstrumentField *pInstrument, CThostFtdcRspInfoField *pRspInfo, int nRequestID, bool bIsLast)
 {
-    log::info("ors.instrument.query_response",
-              {{"message", "instrument query response"}});
-    MasterData data;
-    if (pInstrument == NULL)
-    {
-        log::warn("ors.instrument.query_response",
-                  {{"message", "instrument query response without instrument"}});
+    (void)nRequestID;
+    if (IsErrorRspInfo(pRspInfo)) {
+        blockStartup("instrument query error", "");
         return;
     }
-    if (!IsErrorRspInfo(pRspInfo))
-    {
-        log::info("ors.instrument.query_response",
-                  {{"instrument", pInstrument->InstrumentID},
-                   {"message", "instrument query response"}});
-        if (pInstrument->ProductClass == '1' && m_symbolMap.find(std::string(pInstrument->InstrumentID)) == m_symbolMap.end())
-        {
-            strcpy(data.ScripCode, pInstrument->InstrumentID);
-            data.RoundLot = pInstrument->VolumeMultiple;
-            data.DecimalLocator = 1;
-            data.Factor = 1;
-            data.DPRHigh = 0;
-            data.DPRLow = 0;
-            data.Price = 0;
-            strcpy(data.ExpiryDate, pInstrument->ExpireDate);
-            strcpy(data.InstrumentCode, pInstrument->InstrumentName);
-            strcpy(data.OptionType, "XX");
-            data.StrikePrice = -1;
-            strcpy(data.ExchangeID, pInstrument->ExchangeID);
-            data.MaxMarketOrderVolume = pInstrument->MaxMarketOrderVolume;
-            data.MinMarketOrderVolume = pInstrument->MinMarketOrderVolume;
-            data.MaxLimitOrderVolume = pInstrument->MaxLimitOrderVolume;
-            data.MinLimitOrderVolume = pInstrument->MinLimitOrderVolume;
-            data.PriceTick = pInstrument->PriceTick;
-            data.IsTrading = pInstrument->IsTrading;
-            data.NetPositon = 0;
-            // strcpy(ppInstrumentID[iInstrumentID++], pInstrument->InstrumentID);
-            
+
+    if (pInstrument != nullptr && pInstrument->ProductClass == '1') {
+        const std::string instrumentId(pInstrument->InstrumentID);
+        if (!instrumentId.empty() && instrumentUniverse_.accepts(instrumentId)) {
+            if (m_symbolMap.find(instrumentId) == m_symbolMap.end()) {
+                MasterData data{};
+                strcpy(data.ScripCode, pInstrument->InstrumentID);
+                data.RoundLot = pInstrument->VolumeMultiple;
+                data.DecimalLocator = 1;
+                data.Factor = 1;
+                data.DPRHigh = 0;
+                data.DPRLow = 0;
+                data.Price = 0;
+                strcpy(data.ExpiryDate, pInstrument->ExpireDate);
+                strcpy(data.InstrumentCode, pInstrument->InstrumentName);
+                strcpy(data.OptionType, "XX");
+                data.StrikePrice = -1;
+                strcpy(data.ExchangeID, pInstrument->ExchangeID);
+                data.MaxMarketOrderVolume = pInstrument->MaxMarketOrderVolume;
+                data.MinMarketOrderVolume = pInstrument->MinMarketOrderVolume;
+                data.MaxLimitOrderVolume = pInstrument->MaxLimitOrderVolume;
+                data.MinLimitOrderVolume = pInstrument->MinLimitOrderVolume;
+                data.PriceTick = pInstrument->PriceTick;
+                data.IsTrading = pInstrument->IsTrading;
+                data.NetPositon = 0;
                 log::info("ors.instrument.definition",
                           {{"instrument", data.ScripCode},
                            {"round_lot_for_value_calc", static_cast<std::uint64_t>(data.RoundLot)},
                            {"price_factor", data.Factor},
                            {"exchange_id", data.ExchangeID},
                            {"message", "instrument definition loaded"}});
-            m_symbolMap[std::string(pInstrument->InstrumentID)] = data;
+                m_symbolMap[instrumentId] = data;
+            }
+            instrumentUniverse_.markFound(instrumentId);
         }
     }
-    else
-    {
-        log::error("ors.instrument.query_response",
-                   {{"message", "instrument query response error"}});
+
+    if (!bIsLast) {
+        return;
     }
-    if (bIsLast)
-    {
-        log::info("ors.instrument.query_response",
-                  {{"message", "instrument query complete"}});
-        m_pUserMDSpi->SubscribeMarketData();
-        rms_.impl().setExchangeInstrDefinitionMap(m_symbolMap, true, true, false);
-        ReqQryPosition();
+
+    if (!instrumentUniverse_.all() &&
+        nextWhitelistIndex_ < instrumentUniverse_.whitelist().size()) {
+        queryNextWhitelistInstrument();
+        return;
     }
+    finalizeInstrumentQuery();
 }
 
 
@@ -915,11 +889,7 @@ void ORSServer::OnRspSettlementInfoConfirm(CThostFtdcSettlementInfoConfirmField 
               {"message", "settlement info confirmed"}});
     if (bIsLast && !IsErrorRspInfo(pRspInfo))
     {
-        if (config_.instrument.empty()) {
-            ReqQryInstrument(NULL);
-        } else {
-            ReqQryInstrument(const_cast<char*>(config_.instrument.c_str()));
-        }
+        ReqQryInstrument();
     }
 }
 

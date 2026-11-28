@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace ors {
 
@@ -19,7 +20,8 @@ struct OrsConfig {
   std::string aeronDir;
   std::string aeronChannel{"aeron:ipc"};
   std::string accountId;
-  std::string instrument;
+  std::vector<std::string> instruments;
+  bool allInstruments{true};
   std::string clientIdHighWaterFile;
   std::string venueId;
   std::string orsId;

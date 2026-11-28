@@ -1,5 +1,7 @@
 #include "config/OrsConfig.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
@@ -21,6 +23,43 @@ std::string read(const base::ConfigFile& file, const char* key,
   return file.contains(key) ? file.get(key) : fallback;
 }
 
+std::string trim(std::string value) {
+  const auto notSpace = [](unsigned char c) { return !std::isspace(c); };
+  value.erase(value.begin(),
+              std::find_if(value.begin(), value.end(), notSpace));
+  value.erase(std::find_if(value.rbegin(), value.rend(), notSpace).base(),
+              value.end());
+  return value;
+}
+
+std::vector<std::string> parseInstruments(const std::string& raw) {
+  std::vector<std::string> instruments;
+  const std::string value = trim(raw);
+  if (value.empty()) {
+    return instruments;
+  }
+
+  std::size_t start = 0;
+  while (start <= value.size()) {
+    const std::size_t comma = value.find(',', start);
+    const std::string item = trim(value.substr(
+        start, comma == std::string::npos ? std::string::npos : comma - start));
+    if (item.empty()) {
+      throw std::runtime_error("ors: empty INSTRUMENTS entry");
+    }
+    if (std::find(instruments.begin(), instruments.end(), item) !=
+        instruments.end()) {
+      throw std::runtime_error("ors: duplicate INSTRUMENTS entry: " + item);
+    }
+    instruments.push_back(item);
+    if (comma == std::string::npos) {
+      break;
+    }
+    start = comma + 1;
+  }
+  return instruments;
+}
+
 }  // namespace
 
 OrsConfig OrsConfig::load(const std::string& path) {
@@ -36,7 +75,10 @@ OrsConfig OrsConfig::load(const std::string& path) {
   config.traderFlowDir = read(file, "TRADER_FLOW_DIR", config.flowDir.c_str());
   config.mdFlowDir = read(file, "MD_FLOW_DIR", config.flowDir.c_str());
   config.accountId = file.require("ACCOUNT_ID");
-  config.instrument = read(file, "INSTRUMENT");
+  if (file.contains("INSTRUMENTS")) {
+    config.instruments = parseInstruments(file.get("INSTRUMENTS"));
+  }
+  config.allInstruments = config.instruments.empty();
   const std::string defaultHighWater =
       (std::filesystem::path(config.flowDir).parent_path() /
        "client-id.highwater")

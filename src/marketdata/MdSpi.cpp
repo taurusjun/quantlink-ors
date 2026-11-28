@@ -115,19 +115,23 @@ void CMdSpi::OnRspUserLogin(CThostFtdcRspUserLoginField *pRspUserLogin, CThostFt
 
 void CMdSpi::SubscribeMarketData()
 {
-    int iResult;
-    iResult = -1;
+    int count = 0;
+    int failures = 0;
 
     // iResult = m_pUserApi->SubscribeMarketData((char**)&ppInstrumentID[0], iInstrumentID);
     for (SymbolMapIter iter = server_.m_symbolMap.begin(); iter != server_.m_symbolMap.end(); iter++)
     {
         char *temp = (char *)iter->first.c_str();
-        iResult = m_pUserApi->SubscribeMarketData(&temp, 1);
+        if (m_pUserApi->SubscribeMarketData(&temp, 1) != 0) {
+            ++failures;
+        }
+        ++count;
     }
     ::ors::log::info("ors.md.subscribe",
-              {{"result", iResult},
-               {"message", iResult == 0 ? "market data subscription requested"
-                                         : "market data subscription failed"}});
+              {{"count", count},
+               {"failures", failures},
+               {"message", failures == 0 ? "market data subscription requested"
+                                          : "market data subscription failed"}});
 }
 
 void CMdSpi::OnRspSubMarketData(CThostFtdcSpecificInstrumentField *pSpecificInstrument, CThostFtdcRspInfoField *pRspInfo, int nRequestID, bool bIsLast)

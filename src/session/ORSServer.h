@@ -21,6 +21,7 @@
 
 #include "rmsimpl.hpp"
 
+#include "config/InstrumentUniverse.h"
 #include "config/OrsConfig.h"
 #include "domain/OrsTypes.h"
 #include "domain/OrderInfo.h"
@@ -151,6 +152,7 @@ public:
 
 private:
     ::ors::OrsConfig config_;
+    ::ors::InstrumentUniverse instrumentUniverse_;
     ::ors::OrsTransport& transport_;
     MDHandler& mdHandler_;
     ::ors::md::MarketUpdateNew& marketUpdate_;
@@ -171,8 +173,12 @@ private:
     void Authenticate(); // add by pqr 20230213
     void ReqSettlementInfoConfirm();
     void ReqQrySettlementInfo();
-    void ReqQryInstrument(char *);
+    void ReqQryInstrument();
     void ReqQryPosition();
+    void queryInstrument(const std::string &instrumentId);
+    void queryNextWhitelistInstrument();
+    void finalizeInstrumentQuery();
+    void blockStartup(const std::string &reason, const std::string &detail = "");
     void ReqQryOrder();
     void ReqQryAccount();
     void installSignals();
@@ -192,6 +198,8 @@ private:
     std::thread accountQueryTimer_;
     std::atomic_bool stopRequested_{false};
     std::atomic_bool startupBlocked_{false};
+    std::size_t nextWhitelistIndex_{0};
+    bool instrumentQueryFinalized_{false};
     std::mutex readyMutex_;
     std::condition_variable readyCv_;
     bool rmsReady_{false};
