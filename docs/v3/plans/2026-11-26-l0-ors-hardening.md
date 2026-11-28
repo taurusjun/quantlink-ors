@@ -82,7 +82,7 @@ account/position 查询保留，发布快照，不 gate READY
   - 引入 pin 版本 spdlog；async logger，queue 8192，`overrun_oldest`，rotating 100MB x 5。
   - `Log.h` 封装 spdlog，业务代码不直接用 spdlog 宏。
   - `Metrics` 使用 relaxed atomic；60 秒汇总。
-  - 按 `docs/v3/logging.md` 的关键位置替换 `std::cerr`。
+  - 按 `docs/v4/logging.md` 的关键位置替换 `std::cerr`。
 
 - [x] **Step 4: Verify GREEN + full ctest**
 
