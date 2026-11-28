@@ -178,6 +178,8 @@ private:
     void queryInstrument(const std::string &instrumentId);
     void queryNextWhitelistInstrument();
     void finalizeInstrumentQuery();
+    void paceInstrumentQuery();
+    void startInstrumentQueryWatchdog();
     void blockStartup(const std::string &reason, const std::string &detail = "");
     void ReqQryOrder();
     void ReqQryAccount();
@@ -198,8 +200,14 @@ private:
     std::thread accountQueryTimer_;
     std::atomic_bool stopRequested_{false};
     std::atomic_bool startupBlocked_{false};
+    std::atomic_bool startupComplete_{false};
     std::size_t nextWhitelistIndex_{0};
     bool instrumentQueryFinalized_{false};
+    std::thread instrumentQueryWatchdog_;
+    std::atomic_bool instrumentQueryWatchdogStop_{false};
+    std::atomic_bool instrumentQueryInFlight_{false};
+    std::atomic<std::int64_t> lastInstrumentQueryNanos_{0};
+    std::atomic<int> instrumentQueryRequestId_{0};
     std::mutex readyMutex_;
     std::condition_variable readyCv_;
     bool rmsReady_{false};

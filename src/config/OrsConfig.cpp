@@ -33,6 +33,7 @@ std::string trim(std::string value) {
 }
 
 std::vector<std::string> parseInstruments(const std::string& raw) {
+  constexpr std::size_t kMaxInstrumentIdLength = 30;
   std::vector<std::string> instruments;
   const std::string value = trim(raw);
   if (value.empty()) {
@@ -46,6 +47,12 @@ std::vector<std::string> parseInstruments(const std::string& raw) {
         start, comma == std::string::npos ? std::string::npos : comma - start));
     if (item.empty()) {
       throw std::runtime_error("ors: empty INSTRUMENTS entry");
+    }
+    if (item == "*") {
+      throw std::runtime_error("ors: INSTRUMENTS does not support *");
+    }
+    if (item.size() > kMaxInstrumentIdLength) {
+      throw std::runtime_error("ors: INSTRUMENTS entry too long: " + item);
     }
     if (std::find(instruments.begin(), instruments.end(), item) !=
         instruments.end()) {
@@ -78,7 +85,6 @@ OrsConfig OrsConfig::load(const std::string& path) {
   if (file.contains("INSTRUMENTS")) {
     config.instruments = parseInstruments(file.get("INSTRUMENTS"));
   }
-  config.allInstruments = config.instruments.empty();
   const std::string defaultHighWater =
       (std::filesystem::path(config.flowDir).parent_path() /
        "client-id.highwater")

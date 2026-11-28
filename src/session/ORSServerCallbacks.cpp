@@ -17,7 +17,7 @@ void ORSServer::OnRspAuthenticate(CThostFtdcRspAuthenticateField *,
 }
 
 void ORSServer::OnFrontDisconnected(int nReason) {
-  m_connected = false;
+  m_connected.store(false);
   ::ors::log::warn("ors.session.disconnected",
                    {{"type", "session"},
                     {"venue_id", config_.venueId},
@@ -25,6 +25,10 @@ void ORSServer::OnFrontDisconnected(int nReason) {
                     {"ors_id", config_.orsId},
                     {"error_code", std::to_string(nReason)},
                     {"message", "CTP front disconnected"}});
+  if (!startupComplete_.load()) {
+    blockStartup("CTP front disconnected during startup",
+                 std::to_string(nReason));
+  }
 }
 
 void ORSServer::OnRspError(CThostFtdcRspInfoField *pRspInfo, int, bool) {
@@ -57,7 +61,7 @@ bool ORSServer::IsErrorRspInfo(CThostFtdcRspInfoField *pRspInfo) {
 void ORSServer::OnRspUserLogin(CThostFtdcRspUserLoginField *pRspUserLogin,
                                CThostFtdcRspInfoField *pRspInfo, int,
                                bool bIsLast) {
-  if (!bIsLast || IsErrorRspInfo(pRspInfo)) {
+  if (IsErrorRspInfo(pRspInfo)) {
     ::ors::log::error("ors.session.login_failed",
                       {{"type", "session"},
                        {"venue_id", config_.venueId},
@@ -65,6 +69,15 @@ void ORSServer::OnRspUserLogin(CThostFtdcRspUserLoginField *pRspUserLogin,
                        {"error_code", pRspInfo == nullptr ? "" : std::to_string(pRspInfo->ErrorID)},
                        {"error_message", pRspInfo == nullptr ? "" : pRspInfo->ErrorMsg},
                        {"message", "trader login failed"}});
+    blockStartup("trader login failed",
+                 pRspInfo == nullptr ? "" : std::to_string(pRspInfo->ErrorID));
+    return;
+  }
+  if (!bIsLast) {
+    return;
+  }
+  if (pRspUserLogin == nullptr) {
+    blockStartup("trader login response missing", "");
     return;
   }
 
@@ -81,6 +94,7 @@ void ORSServer::OnRspUserLogin(CThostFtdcRspUserLoginField *pRspUserLogin,
                        {"error_code", "md_login_timeout"},
                        {"error_message", "MD login timeout"},
                        {"message", "ORS startup aborted"}});
+    blockStartup("MD login timeout", "");
     return;
   }
 

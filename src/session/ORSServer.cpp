@@ -1,7 +1,9 @@
 #include <errno.h>
 #include <string.h>
 #include <algorithm>
+#include <chrono>
 #include <iostream>
+#include <thread>
 #include <utility>
 #include <assert.h>
 #include "session/ORSServer.h"
@@ -73,6 +75,14 @@ std::string normalizedOrderStatus(char status) {
     default:
         return "unknown";
     }
+}
+
+void copyText(char *dest, std::size_t size, const char *src) {
+    if (size == 0) {
+        return;
+    }
+    strncpy(dest, src, size - 1);
+    dest[size - 1] = '\0';
 }
 
 }  // namespace
@@ -208,6 +218,10 @@ ORSServer::ORSServer(::ors::OrsConfig config, ::ors::OrsTransport& transport,
 
 ORSServer::~ORSServer()
 {
+    instrumentQueryWatchdogStop_.store(true);
+    if (instrumentQueryWatchdog_.joinable()) {
+        instrumentQueryWatchdog_.join();
+    }
     if (m_connected)
     {
         Stop();
@@ -228,6 +242,7 @@ void ORSServer::Start()
         return;
     }
 
+    startupComplete_.store(true);
     accountQueryTimer_ = std::thread([this] {
         while (!stopRequested_.load() && m_connected.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -656,6 +671,10 @@ void ORSServer::ReqQryInstrument()
 
 void ORSServer::queryInstrument(const std::string &instrumentId)
 {
+    if (startupBlocked_.load()) {
+        return;
+    }
+    paceInstrumentQuery();
     log::info("ors.instrument.query",
               {{"instrument", instrumentId},
                {"message", "instrument query requested"}});
@@ -665,15 +684,23 @@ void ORSServer::queryInstrument(const std::string &instrumentId)
         strncpy(req.InstrumentID, instrumentId.c_str(),
                 sizeof(req.InstrumentID) - 1);
     }
-    const int iResult = m_pUserTradeApi->ReqQryInstrument(&req, ++m_iRequestID);
+    const int requestId = ++m_iRequestID;
+    instrumentQueryRequestId_.store(requestId);
+    lastInstrumentQueryNanos_.store(
+        static_cast<std::int64_t>(::ors::nowNanos()));
+    instrumentQueryInFlight_.store(true);
+    const int iResult = m_pUserTradeApi->ReqQryInstrument(&req, requestId);
     tempTimeStamp = ::ors::nowNanos();
     if (!iResult) {
+        startInstrumentQueryWatchdog();
         log::info("ors.instrument.query",
                   {{"instrument", instrumentId},
                    {"result", iResult},
                    {"message", "instrument query accepted"}});
         return;
     }
+    instrumentQueryRequestId_.store(0);
+    instrumentQueryInFlight_.store(false);
     log::error("ors.instrument.query",
                {{"instrument", instrumentId},
                 {"result", iResult},
@@ -683,6 +710,9 @@ void ORSServer::queryInstrument(const std::string &instrumentId)
 
 void ORSServer::queryNextWhitelistInstrument()
 {
+    if (startupBlocked_.load()) {
+        return;
+    }
     const std::vector<std::string> &whitelist = instrumentUniverse_.whitelist();
     if (nextWhitelistIndex_ >= whitelist.size()) {
         finalizeInstrumentQuery();
@@ -694,7 +724,7 @@ void ORSServer::queryNextWhitelistInstrument()
 
 void ORSServer::finalizeInstrumentQuery()
 {
-    if (instrumentQueryFinalized_) {
+    if (startupBlocked_.load() || instrumentQueryFinalized_) {
         return;
     }
     instrumentQueryFinalized_ = true;
@@ -722,7 +752,54 @@ void ORSServer::finalizeInstrumentQuery()
                {"message", "instrument universe ready"}});
     m_pUserMDSpi->SubscribeMarketData();
     rms_.impl().setExchangeInstrDefinitionMap(m_symbolMap, true, true, false);
+    if (!instrumentUniverse_.all()) {
+        paceInstrumentQuery();
+    }
+    if (startupBlocked_.load()) {
+        return;
+    }
     ReqQryPosition();
+}
+
+void ORSServer::paceInstrumentQuery()
+{
+    constexpr std::int64_t kMinGapNanos = 1'100'000'000LL;
+    const std::int64_t last = lastInstrumentQueryNanos_.load();
+    if (last == 0) {
+        return;
+    }
+    const std::int64_t now = static_cast<std::int64_t>(::ors::nowNanos());
+    if (now > last && now - last < kMinGapNanos) {
+        std::this_thread::sleep_for(
+            std::chrono::nanoseconds(kMinGapNanos - (now - last)));
+    }
+}
+
+void ORSServer::startInstrumentQueryWatchdog()
+{
+    if (instrumentQueryWatchdog_.joinable()) {
+        return;
+    }
+    instrumentQueryWatchdog_ = std::thread([this] {
+        constexpr std::int64_t kTimeoutNanos = 10'000'000'000LL;
+        while (!instrumentQueryWatchdogStop_.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            if (instrumentQueryWatchdogStop_.load()) {
+                break;
+            }
+            if (!instrumentQueryInFlight_.load()) {
+                continue;
+            }
+            const std::int64_t last = lastInstrumentQueryNanos_.load();
+            const std::int64_t now =
+                static_cast<std::int64_t>(::ors::nowNanos());
+            if (last != 0 && now > last && now - last > kTimeoutNanos) {
+                instrumentQueryInFlight_.store(false);
+                blockStartup("instrument query timeout",
+                             "no response within 10s");
+            }
+        }
+    });
 }
 
 void ORSServer::blockStartup(const std::string &reason, const std::string &detail)
@@ -746,29 +823,46 @@ void ORSServer::ReqQryPosition()
 
 void ORSServer::OnRspQryInstrument(CThostFtdcInstrumentField *pInstrument, CThostFtdcRspInfoField *pRspInfo, int nRequestID, bool bIsLast)
 {
-    (void)nRequestID;
     if (IsErrorRspInfo(pRspInfo)) {
+        instrumentQueryInFlight_.store(false);
         blockStartup("instrument query error", "");
+        return;
+    }
+    const int expectedRequestId = instrumentQueryRequestId_.load();
+    if (expectedRequestId != 0 && nRequestID != 0 &&
+        nRequestID != expectedRequestId) {
+        log::warn("ors.instrument.query_response",
+                  {{"request_id", nRequestID},
+                   {"expected_request_id", expectedRequestId},
+                   {"message", "ignoring stale instrument response"}});
         return;
     }
 
     if (pInstrument != nullptr && pInstrument->ProductClass == '1') {
         const std::string instrumentId(pInstrument->InstrumentID);
         if (!instrumentId.empty() && instrumentUniverse_.accepts(instrumentId)) {
-            if (m_symbolMap.find(instrumentId) == m_symbolMap.end()) {
+            if (instrumentId.size() >= sizeof(MasterData::ScripCode)) {
+                log::error("ors.instrument.invalid",
+                           {{"instrument", instrumentId},
+                            {"message", "instrument id too long"}});
+            } else if (m_symbolMap.find(instrumentId) == m_symbolMap.end()) {
                 MasterData data{};
-                strcpy(data.ScripCode, pInstrument->InstrumentID);
+                copyText(data.ScripCode, sizeof(data.ScripCode),
+                         pInstrument->InstrumentID);
                 data.RoundLot = pInstrument->VolumeMultiple;
                 data.DecimalLocator = 1;
                 data.Factor = 1;
                 data.DPRHigh = 0;
                 data.DPRLow = 0;
                 data.Price = 0;
-                strcpy(data.ExpiryDate, pInstrument->ExpireDate);
-                strcpy(data.InstrumentCode, pInstrument->InstrumentName);
-                strcpy(data.OptionType, "XX");
+                copyText(data.ExpiryDate, sizeof(data.ExpiryDate),
+                         pInstrument->ExpireDate);
+                copyText(data.InstrumentCode, sizeof(data.InstrumentCode),
+                         pInstrument->InstrumentName);
+                copyText(data.OptionType, sizeof(data.OptionType), "XX");
                 data.StrikePrice = -1;
-                strcpy(data.ExchangeID, pInstrument->ExchangeID);
+                copyText(data.ExchangeID, sizeof(data.ExchangeID),
+                         pInstrument->ExchangeID);
                 data.MaxMarketOrderVolume = pInstrument->MaxMarketOrderVolume;
                 data.MinMarketOrderVolume = pInstrument->MinMarketOrderVolume;
                 data.MaxLimitOrderVolume = pInstrument->MaxLimitOrderVolume;
@@ -789,6 +883,10 @@ void ORSServer::OnRspQryInstrument(CThostFtdcInstrumentField *pInstrument, CThos
     }
 
     if (!bIsLast) {
+        return;
+    }
+    instrumentQueryInFlight_.store(false);
+    if (startupBlocked_.load()) {
         return;
     }
 
@@ -826,7 +924,17 @@ void ORSServer::ReqSettlementInfoConfirm()
     memset(&req, 0, sizeof(req));
     strcpy(req.BrokerID, m_BROKER_ID.c_str());
     strcpy(req.InvestorID, m_INVESTOR_ID.c_str());
-    int iResult = m_pUserTradeApi->ReqSettlementInfoConfirm(&req, ++m_iRequestID);
+    const int iResult =
+        m_pUserTradeApi->ReqSettlementInfoConfirm(&req, ++m_iRequestID);
+    if (iResult != 0) {
+        log::error("ors.session.settlement_failed",
+                   {{"type", "session"},
+                    {"account_id", config_.accountId},
+                    {"error_code", std::to_string(iResult)},
+                    {"message", "settlement confirm request failed"}});
+        blockStartup("settlement confirm request failed",
+                     std::to_string(iResult));
+    }
 }
 
 void ORSServer::Authenticate()
@@ -884,13 +992,19 @@ void ORSServer::OnFrontConnected()
 
 void ORSServer::OnRspSettlementInfoConfirm(CThostFtdcSettlementInfoConfirmField *pSettlementInfoConfirm, CThostFtdcRspInfoField *pRspInfo, int nRequestID, bool bIsLast)
 {
+    (void)pSettlementInfoConfirm;
+    (void)nRequestID;
+    if (!bIsLast) {
+        return;
+    }
+    if (IsErrorRspInfo(pRspInfo)) {
+        blockStartup("settlement confirm failed", "");
+        return;
+    }
     log::info("ors.session.settlement_confirmed", {{"type", "session"},
               {"account_id", config_.accountId},
               {"message", "settlement info confirmed"}});
-    if (bIsLast && !IsErrorRspInfo(pRspInfo))
-    {
-        ReqQryInstrument();
-    }
+    ReqQryInstrument();
 }
 
 bool ORSServer::OrderCrossCheck(::ors::infra::RequestMsg *request)

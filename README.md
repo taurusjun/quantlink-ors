@@ -86,9 +86,11 @@ base+1 market data, base+2 order, base+3 cancel,
 base+4 execution, base+5 position, base+6 account, base+7 session
 ```
 
-`AERON_DIR`、`VENUE_ID`、`ORS_ID`、`ENVIRONMENT`、`EXCHANGE`、`INSTRUMENTS`、
+`AERON_DIR`、`VENUE_ID`、`ORS_ID`、`ENVIRONMENT`、`EXCHANGE`、
 `STREAM_BASE`、`SOURCE_PUBLICATION_EPOCH` 缺一不可；代码里没有 `SIMNOW` 之类
 的默认身份。
+
+`INSTRUMENTS` 为空或未配置 = 订阅查询到的全部真实期货；非空 = 白名单。
 
 每个 cycle 会短时阻断 CTP front，要求 runtime 重新出现 `reconciliation complete`，
 结果写到 `/tmp/ors-reconnect-stability.log`。

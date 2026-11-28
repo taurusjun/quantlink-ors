@@ -21,8 +21,8 @@ struct tm tepoch = {0};
 bool CMdSpi::waitForLogin(std::chrono::milliseconds timeout) {
     std::unique_lock<std::mutex> lock(loginMutex_);
     return loginCv_.wait_for(lock, timeout,
-                             [this] { return m_iLoginMD.load() != 0; }) &&
-           m_iLoginMD.load() != 0;
+                             [this] { return m_iLoginMD.load() > 0; }) &&
+           m_iLoginMD.load() > 0;
 }
 
 void CMdSpi::markLogin(int value) {
@@ -70,11 +70,6 @@ void CMdSpi::ReqUserLogin(TThostFtdcBrokerIDType BROKER_ID, TThostFtdcInvestorID
     strcpy(req.UserID, BROKER_ID);
     strcpy(req.Password, PASSWORD);
     int iResult = m_pUserApi->ReqUserLogin(&req, ++requestId_);
-    {
-        std::lock_guard<std::mutex> lock(loginMutex_);
-        m_iLoginMD.store(!iResult);
-    }
-    loginCv_.notify_all();
     if (iResult)
     {
         ::ors::log::error("ors.md.login_failed",
@@ -91,9 +86,21 @@ void CMdSpi::ReqUserLogin(TThostFtdcBrokerIDType BROKER_ID, TThostFtdcInvestorID
 
 void CMdSpi::OnRspUserLogin(CThostFtdcRspUserLoginField *pRspUserLogin, CThostFtdcRspInfoField *pRspInfo, int nRequestID, bool bIsLast)
 {
+    (void)pRspUserLogin;
     const char *szLocalDate;
     long lDate;
-    if (bIsLast && !IsErrorRspInfo(pRspInfo))
+    if (!bIsLast) {
+        return;
+    }
+    if (IsErrorRspInfo(pRspInfo)) {
+        markLogin(-1);
+        ::ors::log::error("ors.md.login_failed",
+                          {{"type", "market_data"},
+                           {"request_id", std::to_string(nRequestID)},
+                           {"message", "market data login failed"}});
+        return;
+    }
+    markLogin(1);
     {
         ::ors::log::info("ors.md.login",
                          {{"type", "market_data"},

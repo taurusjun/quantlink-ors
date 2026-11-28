@@ -21,7 +21,6 @@ struct OrsConfig {
   std::string aeronChannel{"aeron:ipc"};
   std::string accountId;
   std::vector<std::string> instruments;
-  bool allInstruments{true};
   std::string clientIdHighWaterFile;
   std::string venueId;
   std::string orsId;

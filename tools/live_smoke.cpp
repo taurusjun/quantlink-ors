@@ -95,6 +95,8 @@ int main(int argc, char** argv) {
 
   try {
     const ::ors::OrsConfig cfg = ::ors::OrsConfig::load(argv[1]);
+    const std::string smokeInstrument =
+        cfg.instruments.empty() ? std::string{} : cfg.instruments.front();
     Client client;
     aeron::Context context;
     context.aeronDir(cfg.aeronDir);
@@ -198,11 +200,16 @@ int main(int argc, char** argv) {
       return 1;
     }
 
+    if (smokeInstrument.empty()) {
+      std::cerr << "live_smoke requires INSTRUMENTS=<contract>\n";
+      return 2;
+    }
+
     OrsRequest order;
     order.wrapAndApplyHeader(buffer, 0, sizeof(buffer))
         .contractDescription()
-        .putInstrumentName(cfg.instrument)
-        .putSymbol(cfg.instrument)
+        .putInstrumentName(smokeInstrument)
+        .putSymbol(smokeInstrument)
         .expiryDate(0)
         .strikePrice(0)
         .putOptionType(std::string_view("XX"))
@@ -215,8 +222,8 @@ int main(int argc, char** argv) {
       OrsRequest request;
       request.wrapAndApplyHeader(buffer, 0, sizeof(buffer))
           .contractDescription()
-          .putInstrumentName(cfg.instrument)
-          .putSymbol(cfg.instrument)
+          .putInstrumentName(smokeInstrument)
+          .putSymbol(smokeInstrument)
           .expiryDate(0)
           .strikePrice(0)
           .putOptionType(std::string_view("XX"))

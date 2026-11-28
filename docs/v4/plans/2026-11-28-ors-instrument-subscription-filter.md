@@ -281,6 +281,15 @@ ReqQryInstrument(空 InstrumentID)
 - 全市场模式本来就需要全量查询；
 - 逐个查询的状态机只多一个索引，复杂度可控。
 
+查询节流：
+
+```text
+相邻查询间隔 1.1s
+单次查询 10s 无响应 -> startup block
+```
+
+`ReqQryPosition` 也受同一节流保护，避免紧跟最后一个 instrument query 被 CTP 流控。
+
 ### 5.2 `OnRspQryInstrument`
 
 只接受 `ProductClass == '1'` 的真实期货合约。
