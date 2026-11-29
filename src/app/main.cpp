@@ -1,10 +1,15 @@
 #include <atomic>
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <iostream>
 #include <string>
 #include <chrono>
 #include <thread>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 #include "marketdata/MDHandler.h"
@@ -31,6 +36,43 @@ std::string instanceName(const ::ors::OrsConfig& config) {
   return directory.empty() ? config.orsId : directory;
 }
 
+class CtpSessionLock {
+ public:
+  ~CtpSessionLock() {
+    if (fd_ >= 0) {
+      ::flock(fd_, LOCK_UN);
+      ::close(fd_);
+    }
+  }
+
+  bool acquire(const std::string& path, std::string* error) {
+    const std::filesystem::path lockPath(path);
+    if (!lockPath.parent_path().empty()) {
+      std::error_code ec;
+      std::filesystem::create_directories(lockPath.parent_path(), ec);
+      if (ec) {
+        *error = ec.message();
+        return false;
+      }
+    }
+    fd_ = ::open(path.c_str(), O_CREAT | O_RDWR, 0640);
+    if (fd_ < 0) {
+      *error = std::strerror(errno);
+      return false;
+    }
+    if (::flock(fd_, LOCK_EX | LOCK_NB) != 0) {
+      *error = std::strerror(errno);
+      ::close(fd_);
+      fd_ = -1;
+      return false;
+    }
+    return true;
+  }
+
+ private:
+  int fd_ = -1;
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -49,6 +91,22 @@ int main(int argc, char** argv) {
     logContext.pid = static_cast<std::uint32_t>(getpid());
     ::ors::log::init(::ors::base::createLogger("ors", config.logPath),
                      logContext);
+
+    const char* configuredLock = std::getenv("CTP_SESSION_LOCK");
+    const std::string lockPath =
+        configuredLock == nullptr || *configuredLock == '\0'
+            ? "/var/run/quantlink/ctp-session.lock"
+            : configuredLock;
+    CtpSessionLock ctpSessionLock;
+    std::string lockError;
+    if (!ctpSessionLock.acquire(lockPath, &lockError)) {
+      ::ors::log::error("ors.session.ctp_lock_failed",
+                        {{"path", lockPath}, {"message", lockError}});
+      std::cerr << "ORS CTP session lock unavailable: " << lockPath << ": "
+                << lockError << '\n';
+      return 78;
+    }
+
     ::ors::AeronClient aeron(config);
     ::ors::AeronOrsTransport transport(config, aeron, aeron);
     MDHandler mdHandler(transport);
