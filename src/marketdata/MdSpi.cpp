@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <iostream>
+#include <vector>
 #include "string.h"
 
 #include "marketdata/MdSpi.h"
@@ -17,6 +19,29 @@ extern char ppInstrumentID[200][30];
 extern int iInstrumentID;
 
 struct tm tepoch = {0};
+
+namespace {
+
+std::string joinInstruments(std::vector<std::string> instruments) {
+    std::sort(instruments.begin(), instruments.end());
+    std::string result;
+    for (const std::string &instrument : instruments) {
+        if (!result.empty()) {
+            result += ",";
+        }
+        result += instrument;
+    }
+    return result;
+}
+
+}  // namespace
+
+CMdSpi::~CMdSpi() {
+    subAckWatchdogStop_.store(true);
+    if (subAckWatchdog_.joinable()) {
+        subAckWatchdog_.join();
+    }
+}
 
 bool CMdSpi::waitForLogin(std::chrono::milliseconds timeout) {
     std::unique_lock<std::mutex> lock(loginMutex_);
@@ -124,37 +149,157 @@ void CMdSpi::OnRspUserLogin(CThostFtdcRspUserLoginField *pRspUserLogin, CThostFt
 
 void CMdSpi::SubscribeMarketData()
 {
+    {
+        std::lock_guard<std::mutex> lock(subMutex_);
+        subExpected_.clear();
+        subAcked_.clear();
+        subFailed_.clear();
+        for (const auto &entry : server_.m_symbolMap) {
+            subExpected_.insert(entry.first);
+        }
+        subBatchStarted_ = std::chrono::steady_clock::now();
+        subBatchComplete_ = subExpected_.empty();
+    }
+    startSubscriptionWatchdog();
+
     int count = 0;
     int failures = 0;
 
     // iResult = m_pUserApi->SubscribeMarketData((char**)&ppInstrumentID[0], iInstrumentID);
     for (SymbolMapIter iter = server_.m_symbolMap.begin(); iter != server_.m_symbolMap.end(); iter++)
     {
+        const std::string instrument = iter->first;
         char *temp = (char *)iter->first.c_str();
         if (m_pUserApi->SubscribeMarketData(&temp, 1) != 0) {
             ++failures;
+            std::lock_guard<std::mutex> lock(subMutex_);
+            subFailed_.insert(instrument);
         }
         ++count;
     }
     ::ors::log::info("ors.md.subscribe",
-              {{"count", count},
+              {{"type", "market_data"},
+               {"count", count},
                {"failures", failures},
                {"message", failures == 0 ? "market data subscription requested"
                                           : "market data subscription failed"}});
+    finishSubscriptionBatchIfComplete(false);
+}
+
+void CMdSpi::startSubscriptionWatchdog()
+{
+    std::lock_guard<std::mutex> lock(subMutex_);
+    if (subAckWatchdog_.joinable()) {
+        return;
+    }
+    subAckWatchdog_ = std::thread([this] {
+        while (!subAckWatchdogStop_.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            if (subAckWatchdogStop_.load()) {
+                break;
+            }
+            std::unique_lock<std::mutex> lock(subMutex_);
+            if (subBatchComplete_) {
+                continue;
+            }
+            if (std::chrono::steady_clock::now() - subBatchStarted_ <
+                std::chrono::seconds(10)) {
+                continue;
+            }
+            lock.unlock();
+            finishSubscriptionBatchIfComplete(true);
+        }
+    });
+}
+
+void CMdSpi::finishSubscriptionBatchIfComplete(bool timeout)
+{
+    std::vector<std::string> failed;
+    std::vector<std::string> missing;
+    std::size_t expected = 0;
+    std::size_t acked = 0;
+    {
+        std::lock_guard<std::mutex> lock(subMutex_);
+        if (subBatchComplete_) {
+            return;
+        }
+        if (!timeout &&
+            subAcked_.size() + subFailed_.size() < subExpected_.size()) {
+            return;
+        }
+        subBatchComplete_ = true;
+        expected = subExpected_.size();
+        acked = subAcked_.size();
+        failed.assign(subFailed_.begin(), subFailed_.end());
+        for (const std::string &instrument : subExpected_) {
+            if (subAcked_.find(instrument) == subAcked_.end() &&
+                subFailed_.find(instrument) == subFailed_.end()) {
+                missing.push_back(instrument);
+            }
+        }
+    }
+
+    if (!failed.empty() || !missing.empty()) {
+        ::ors::log::error("ors.md.subscribe_ack_failed",
+                          {{"type", "market_data"},
+                           {"severity", "P1"},
+                           {"expected", static_cast<std::uint64_t>(expected)},
+                           {"acked", static_cast<std::uint64_t>(acked)},
+                           {"failed", joinInstruments(failed)},
+                           {"missing", joinInstruments(missing)},
+                           {"timeout", timeout},
+                           {"message", "market data subscription ACK incomplete"}});
+        return;
+    }
+
+    ::ors::log::info("ors.md.subscribe_ack_ready",
+                     {{"type", "market_data"},
+                      {"count", static_cast<std::uint64_t>(expected)},
+                      {"message", "all market data subscriptions acknowledged"}});
 }
 
 void CMdSpi::OnRspSubMarketData(CThostFtdcSpecificInstrumentField *pSpecificInstrument, CThostFtdcRspInfoField *pRspInfo, int nRequestID, bool bIsLast)
 {
+    (void)nRequestID;
+    (void)bIsLast;
     if (pSpecificInstrument == NULL)
     {
-        ::ors::log::warn("ors.md.subscribe_response",
-                  {{"message", "market data subscription response missing instrument"}});
+        ::ors::log::error("ors.md.subscribe_ack_failed",
+                          {{"type", "market_data"},
+                           {"severity", "P1"},
+                           {"message", "subscription response missing instrument"}});
         return;
     }
+
+    const std::string instrument = pSpecificInstrument->InstrumentID;
+    const bool failed = pRspInfo != nullptr && pRspInfo->ErrorID != 0;
+    {
+        std::lock_guard<std::mutex> lock(subMutex_);
+        if (subExpected_.find(instrument) != subExpected_.end()) {
+            if (failed) {
+                subFailed_.insert(instrument);
+            } else {
+                subAcked_.insert(instrument);
+            }
+        }
+    }
+
     ::ors::log::info("ors.md.subscribe_response",
-              {{"instrument", pSpecificInstrument->InstrumentID},
+              {{"type", "market_data"},
+               {"instrument", instrument},
+               {"status", failed ? "failed" : "ok"},
                {"message", "market data subscription response"}});
-    IsErrorRspInfo(pRspInfo);
+
+    if (failed) {
+        ::ors::log::error("ors.md.subscribe_ack_failed",
+                          {{"type", "market_data"},
+                           {"severity", "P1"},
+                           {"instrument", instrument},
+                           {"error_code", std::to_string(pRspInfo->ErrorID)},
+                           {"error_message", pRspInfo->ErrorMsg},
+                           {"message", "market data subscription rejected"}});
+    }
+    finishSubscriptionBatchIfComplete(false);
 }
 
 void CMdSpi::OnRspUnSubMarketData(CThostFtdcSpecificInstrumentField *pSpecificInstrument, CThostFtdcRspInfoField *pRspInfo, int nRequestID, bool bIsLast)

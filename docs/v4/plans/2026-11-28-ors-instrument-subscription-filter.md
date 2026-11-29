@@ -399,6 +399,23 @@ if (server_.m_connected.load() && !server_.m_symbolMap.empty()) {
 
 7x24 实测：断线前 10 tick；重连后重新出现 `ors.md.subscribe`，订阅响应 2 个，tick 恢复到 84。
 
+### 5.4.2 订阅 ACK（只告警，不阻断）
+
+`SubscribeMarketData` 记录本轮 `expected` 合约集合；`OnRspSubMarketData` 按合约记录 `acked` / `failed`。
+
+收齐或 10s 超时后：
+
+```text
+全部 acked：
+  ors.md.subscribe_ack_ready
+
+有 failed / missing / timeout：
+  ors.md.subscribe_ack_failed
+  severity = P1
+```
+
+订阅 ACK 结果**不设置** `startupBlocked_`，不阻断启动，只报警和打日志。
+
 ### 5.5 行情回调
 
 `CMdSpi::OnRtnDepthMarketData`、`MDHandler::ProcessMDUpdate` 不改。

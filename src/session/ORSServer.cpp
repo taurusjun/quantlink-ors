@@ -226,6 +226,17 @@ ORSServer::~ORSServer()
     {
         Stop();
     }
+
+    // Stop CTP callbacks before members they use (RMS, MDHandler) are destroyed.
+    if (m_pUserMDApi != nullptr) {
+        m_pUserMDApi->RegisterSpi(nullptr);
+        m_pUserMDApi.reset();
+    }
+    m_pUserMDSpi.reset();
+    if (m_pUserTradeApi != nullptr) {
+        m_pUserTradeApi->RegisterSpi(nullptr);
+        m_pUserTradeApi.reset();
+    }
 }
 
 void ORSServer::Start()

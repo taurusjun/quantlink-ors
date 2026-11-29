@@ -5,13 +5,9 @@
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
-
-
-#include <atomic>
-#include <chrono>
-#include <condition_variable>
-#include <cstdint>
-#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_set>
 
 #include "ThostFtdcMdApi.h"
 
@@ -28,7 +24,7 @@ public:
           server_(server),
           mdHandler_(mdHandler),
           marketUpdate_(marketUpdate) {}
-    ~CMdSpi() {}
+    ~CMdSpi();
     virtual void OnRspError(CThostFtdcRspInfoField *pRspInfo, int nRequestID, bool bIsLast);
     virtual void OnFrontDisconnected(int nReason);
     virtual void OnHeartBeatWarning(int nTimeLapse);
@@ -47,10 +43,20 @@ public:
 private:
     // void ReqUserLogin();
     bool IsErrorRspInfo(CThostFtdcRspInfoField *pRspInfo);
+    void startSubscriptionWatchdog();
+    void finishSubscriptionBatchIfComplete(bool timeout);
     std::uint64_t tempTimeStamp{0};
     int requestId_{0};
     std::mutex loginMutex_;
     std::condition_variable loginCv_;
+    std::mutex subMutex_;
+    std::unordered_set<std::string> subExpected_;
+    std::unordered_set<std::string> subAcked_;
+    std::unordered_set<std::string> subFailed_;
+    std::chrono::steady_clock::time_point subBatchStarted_{};
+    bool subBatchComplete_{true};
+    std::thread subAckWatchdog_;
+    std::atomic_bool subAckWatchdogStop_{false};
     CThostFtdcMdApi *m_pUserApi;
     ORSServer& server_;
     MDHandler& mdHandler_;
