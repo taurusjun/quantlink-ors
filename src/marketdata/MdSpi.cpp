@@ -115,8 +115,10 @@ void CMdSpi::OnRspUserLogin(CThostFtdcRspUserLoginField *pRspUserLogin, CThostFt
         tepoch.tm_year = (lDate / 10000) - 1900;
         tepoch.tm_mon = (lDate / 100) % 100 - 1;
         tepoch.tm_mday = (lDate) % 100;
+    }
 
-        // SubscribeMarketData();
+    if (server_.m_connected.load() && !server_.m_symbolMap.empty()) {
+        SubscribeMarketData();
     }
 }
 

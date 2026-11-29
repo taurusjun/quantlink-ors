@@ -384,6 +384,21 @@ ors.md.subscribe
   instruments = ...
 ```
 
+### 5.4.1 MD 重连
+
+CTP 订阅随 MD 连接失效。`OnRspUserLogin` 成功后：
+
+```cpp
+if (server_.m_connected.load() && !server_.m_symbolMap.empty()) {
+    SubscribeMarketData();
+}
+```
+
+- 首次启动：`m_connected == false`，跳过；由 `OnRspQryInstrument` 完成后的正常路径订阅。
+- MD 重连：ORS 已 ready，`m_symbolMap` 稳定且非空，重新订阅。
+
+7x24 实测：断线前 10 tick；重连后重新出现 `ors.md.subscribe`，订阅响应 2 个，tick 恢复到 84。
+
 ### 5.5 行情回调
 
 `CMdSpi::OnRtnDepthMarketData`、`MDHandler::ProcessMDUpdate` 不改。
