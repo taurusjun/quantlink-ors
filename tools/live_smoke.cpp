@@ -1,5 +1,6 @@
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -95,8 +96,10 @@ int main(int argc, char** argv) {
 
   try {
     const ::ors::OrsConfig cfg = ::ors::OrsConfig::load(argv[1]);
+    const char* envInstrument = std::getenv("SMOKE_INSTRUMENT");
     const std::string smokeInstrument =
-        cfg.instruments.empty() ? std::string{} : cfg.instruments.front();
+        envInstrument != nullptr ? std::string(envInstrument)
+        : cfg.instruments.empty() ? std::string{} : cfg.instruments.front();
     Client client;
     aeron::Context context;
     context.aeronDir(cfg.aeronDir);
@@ -146,7 +149,8 @@ int main(int argc, char** argv) {
       return 1;
     }
 
-    double lastPrice = 735.0;
+    const char* envPrice = std::getenv("SMOKE_PRICE");
+    double lastPrice = envPrice != nullptr ? std::stod(envPrice) : 735.0;
     const auto mdDeadline = Clock::now() + std::chrono::seconds(2);
     while (Clock::now() < mdDeadline) {
       poll(*client.market, [&](const char* data, std::size_t len) {
@@ -284,6 +288,11 @@ int main(int argc, char** argv) {
     if (!waitTrade(static_cast<std::uint32_t>(orderId), "buy")) {
       std::cerr << "buy trade timeout\n";
       return 1;
+    }
+
+    if (std::getenv("SMOKE_OPEN_ONLY") != nullptr) {
+      std::cout << "open-only: position left open\n";
+      return 0;
     }
 
     if (!sendOrder(static_cast<std::uint32_t>(orderId + 1),
