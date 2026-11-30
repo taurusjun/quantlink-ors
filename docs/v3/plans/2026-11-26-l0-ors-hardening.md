@@ -362,7 +362,7 @@ ssh root@101.43.54.190 'cd /root/quantlink-ors && cmake --build build -j && ctes
 - [ ] **Step 2: Live lifecycle**
 
 ```bash
-ssh root@101.43.54.190 'cd /root/quantlink-ors && stdbuf -oL -eL timeout -s KILL 420 ./build/ctp/ors_ctp_smoke --config /opt/quantlink-fin/run/ors-simnow.cfg --mode lifecycle-smoke --instruments au2612 --price 735 --fill-price 775 --qty 1 --live'
+ssh root@101.43.54.190 'cd /root/quantlink-ors && stdbuf -oL -eL timeout -s KILL 420 ./build/ctp/ors_ctp_smoke --config /etc/quantlink/instances/ors-simnow/ors.cfg --mode lifecycle-smoke --instruments au2612 --price 735 --fill-price 775 --qty 1 --live'
 ```
 
 Expected: 单登录，cancel-reject + fill + account/position snapshots，无 `FAILED`。
@@ -374,7 +374,7 @@ Expected: 单登录，cancel-reject + fill + account/position snapshots，无 `F
 - [x] **Step 3: Runtime startup**
 
 ```bash
-ssh root@101.43.54.190 'cd /root/quantlink-ors && stdbuf -oL -eL timeout -s KILL 360 ./build/ctp/ors_ctp --config /opt/quantlink-fin/run/ors-simnow.cfg'
+ssh root@101.43.54.190 'cd /root/quantlink-ors && stdbuf -oL -eL timeout -s KILL 360 ./build/ctp/ors_ctp --config /etc/quantlink/instances/ors-simnow/ors.cfg'
 ```
 
 Expected: CTP/MD READY；无 reconciliation gate；无崩溃。

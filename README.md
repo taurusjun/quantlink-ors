@@ -56,7 +56,7 @@ CLOSE 在 SHFE/INE 表示平昨，平今必须显式 CLOSE_TODAY。
 
 ```bash
 ./tools/reconnect_stability.sh \
-  --config /opt/quantlink-fin/run/ors-simnow.cfg \
+  --config /etc/quantlink/instances/ors-simnow/ors.cfg \
   --front 182.254.243.31 \
   --cycles 3 --block-seconds 120
 ```
@@ -71,7 +71,7 @@ ORS_ID = ors-ctp-simnow-01
 ENVIRONMENT = SHADOW
 VENUE_ID = SIMNOW
 EXCHANGE = SHFE
-AERON_DIR = /var/lib/quantlink-fin/aeron
+AERON_DIR = /var/lib/quantlink/aeron
 INSTRUMENTS = au2612
 STREAM_BASE = 9000
 SOURCE_PUBLICATION_EPOCH = 1

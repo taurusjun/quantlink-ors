@@ -4,10 +4,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONTRACT_HOME="${CONTRACT_HOME:-/Users/wangjun/PG/quantlink-new/quantlink-venue-contract}"
+CONTRACT_HOME="${CONTRACT_HOME:-$ROOT/../quantlink-venue-contract}"
 SCHEMA="${SCHEMA:-$CONTRACT_HOME/abi/sbe/quantlink-fin-sbe.xml}"
 OUT="${1:-$ROOT/build/generated/contract}"
-SBE_JAR="${SBE_JAR:-/Users/wangjun/PG/quantlink-fin/.tools/sbe-all-1.35.6.jar}"
+SBE_JAR="${SBE_JAR:-$ROOT/../quantlink-deploy/.build/sbe/sbe-all-1.35.6.jar}"
 JAVA_BIN="${JAVA_BIN:-java}"
 
 if [ ! -f "$SBE_JAR" ]; then
