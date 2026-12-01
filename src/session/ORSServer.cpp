@@ -1146,32 +1146,13 @@ void ORSServer::RemoveFromMap(const char *exchid, int32_t localid)
 
 void ORSServer::OnRspOrderAction(CThostFtdcOrderActionField *pOrderAction, CThostFtdcRspInfoField *pRspInfo, int nRequestID, bool bIsLast)
 {
-    if (!bIsLast || pOrderAction == nullptr || pRspInfo == nullptr ||
-        pRspInfo->ErrorID == 0) {
-        return;
-    }
-
-    ::ors::OrderInfo order;
-    if (!GetOrderInfo(pOrderAction->OrderRef, order)) {
-        return;
-    }
-    if (pOrderAction->FrontID != order.frontId ||
-        pOrderAction->SessionID != order.sessionId) {
-        return;
-    }
-
-    ResponseMsg response;
-    response.Response_Type = CANCEL_ORDER_REJECT;
-    response.OrderID = order.localID;
-    response.ErrorCode = pRspInfo->ErrorID;
-    response.Price = pOrderAction->LimitPrice;
-    response.Quantity = pOrderAction->VolumeChange;
-    std::strncpy(response.AccountID, config_.accountId.c_str(), sizeof(response.AccountID) - 1);
-    logOrderEvent("ors.order.cancel_rejected", "order cancel rejected", order,
-                  "rejected", OrderLogLevel::Error, pRspInfo->ErrorID,
-                  pOrderAction->LimitPrice, pOrderAction->VolumeChange, 0,
-                  order.Qty, pRspInfo->ErrorMsg);
-    PushUpdate(&response);
+    // Match company ORS: cancel rejection is emitted from
+    // OnErrRtnOrderAction only. Emitting it here can duplicate the response
+    // when CTP delivers both callbacks for one cancel attempt.
+    (void)pOrderAction;
+    (void)pRspInfo;
+    (void)nRequestID;
+    (void)bIsLast;
 }
 
 void ORSServer::OnRspOrderInsert(CThostFtdcInputOrderField *pInputOrder, CThostFtdcRspInfoField *pRspInfo, int nRequestID, bool bIsLast)

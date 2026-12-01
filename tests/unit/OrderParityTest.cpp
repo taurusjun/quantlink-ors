@@ -60,10 +60,18 @@ int main() {
   CThostFtdcRspInfoField error{};
   error.ErrorID = 26;
   std::strcpy(error.ErrorMsg, "cancel reject");
-  server.OnRspOrderAction(&action, &error, 1, true);
 
-  if (transport.responseCount() != 2 ||
-      transport.responses()[1].Response_Type !=
+  const std::size_t beforeRsp = transport.responseCount();
+  server.OnRspOrderAction(&action, &error, 1, true);
+  if (transport.responseCount() != beforeRsp) {
+    std::cerr << "OnRspOrderAction emitted a duplicate cancel reject\n";
+    return 1;
+  }
+
+  server.OnErrRtnOrderAction(&action, &error);
+
+  if (transport.responseCount() != beforeRsp + 1 ||
+      transport.responses().back().Response_Type !=
           ::ors::infra::CANCEL_ORDER_REJECT ||
       server.orderStore().local().count(42) != 1) {
     std::cerr << "cancel reject did not keep the original order\n";
