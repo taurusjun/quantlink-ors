@@ -51,6 +51,7 @@ set(ORS_INCLUDE_DIRS
 
 add_library(ors_base STATIC
     src/infra/ConfigFile.cpp
+    src/infra/EventId.cpp
     src/infra/ContractText.cpp
     src/infra/StringList.cpp
     src/infra/Log.cpp
@@ -180,6 +181,10 @@ ors_add_test(ctp_open_order_guard tests/unit/OpenOrderGuardTest.cpp)
 ors_add_test(ctp_query_mapping tests/unit/QueryMappingTest.cpp)
 ors_add_test(ctp_startup_query tests/unit/StartupQueryTest.cpp)
 ors_add_test(ctp_ors_codec tests/unit/OrsCodecTest.cpp LIBS ors_codec)
+# EventId logic has no CTP/Aeron dependency; keeping it in ors_base lets the
+# idempotency contract run without a venue connection.
+ors_add_test(ctp_event_id tests/unit/EventIdTest.cpp LIBS ors_base)
+target_include_directories(ctp_event_id PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 ors_add_test(ctp_aeron_transport tests/unit/AeronOrsTransportTest.cpp LIBS ors_transport)
 ors_add_test(ctp_md_handler tests/unit/MDHandlerTest.cpp)
 ors_add_test(ctp_offset_policy tests/unit/OffsetPolicyTest.cpp)
