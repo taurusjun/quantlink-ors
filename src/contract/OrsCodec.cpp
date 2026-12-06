@@ -86,7 +86,8 @@ std::size_t encodeResponse(const ::ors::infra::ResponseMsg& response,
       .side(static_cast<std::uint8_t>(response.Side))
       .putSymbol(std::string_view(response.Symbol))
       .putAccountId(std::string_view(response.AccountID))
-      .exchangeOrderId(response.ExchangeOrderId);
+      .exchangeOrderId(response.ExchangeOrderId)
+      .putEventId(std::string_view(response.EventId).data());
   return encoder.encodedLength() + sbe::MessageHeader::encodedLength();
 }
 

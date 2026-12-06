@@ -62,6 +62,7 @@ int main() {
   std::strcpy(response.Symbol, "au2612");
   std::strcpy(response.AccountID, "142266");
   response.ExchangeOrderId = 1.25;
+  std::strcpy(response.EventId, "018f3f7e-7c00-7a2b-8c31-2f4e5d6a7b8c");
 
   const std::size_t responseLength =
       ::ors::encodeResponse(response, buffer, sizeof(buffer));
@@ -71,7 +72,9 @@ int main() {
   responseDecoder.wrapForDecode(buffer, MessageHeader::encodedLength(), responseHeader.blockLength(), responseHeader.version(), sizeof(buffer));
   if (responseLength == 0 || responseDecoder.responseType() !=
                                  ResponseType::CANCEL_ORDER_REJECT ||
-      responseDecoder.orderId() != 42 || responseDecoder.exchangeOrderId() != 1.25) {
+      responseDecoder.orderId() != 42 || responseDecoder.exchangeOrderId() != 1.25 ||
+      std::string(responseDecoder.eventId(), responseDecoder.eventIdLength()) !=
+          "018f3f7e-7c00-7a2b-8c31-2f4e5d6a7b8c") {
     std::cerr << "response mapping failed\n";
     return 1;
   }

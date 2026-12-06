@@ -457,6 +457,7 @@ namespace ors
             char AccountID[MAX_ACCNTID_LEN + 1]{0};
             double ExchangeOrderId{0};                            // Used for NSE
             char ExchangeTradeId[MAX_TRADE_ID_SIZE]{0};           // use for ts
+            char EventId[37]{0};                                  // UUIDv7 for execution event idempotency
             OpenCloseType OpenClose{OpenCloseType::NULL_TYPE};    // use for ts
             TsExchangeID ExchangeID{TsExchangeID::NULL_EXCHANGE}; // use for ts
             char Product[MAX_PRODUCT_SIZE]{0};                    // add by pqr
