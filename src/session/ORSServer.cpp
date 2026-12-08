@@ -366,6 +366,30 @@ void ORSServer::OnRspQryTradingAccount(
     accountQueryService_.onResponse(pAccount, pRspInfo, nRequestID, bIsLast);
 }
 
+namespace {
+// RMS 只把错误码交给我们（signal 参数里没有文本），这里补一张码表，
+// 避免排障时还要去别处反查 100107 是什么。
+const char *rmsErrorText(std::uint32_t code)
+{
+  switch (code)
+  {
+  case 100100: return "invalid account used for trading";
+  case 100101: return "invalid symbol used for trading";
+  case 100102: return "order qty limit breached";
+  case 100103: return "order value limit breached";
+  case 100104: return "unexpected order id (cache invalidation or strategy error)";
+  case 100105: return "open order limit breached on the ticker";
+  case 100106: return "exposure value breached on the ticker";
+  case 100107: return "total orders per second limit breached";
+  case 100108: return "modify order id not found in ORS cache";
+  case 100109: return "cancel order id not found in ORS cache";
+  case 100110: return "total orders per day limit breached";
+  case 100111: return "total orders per day limit warning";
+  default: return "unknown RMS error";
+  }
+}
+}  // namespace
+
 void ORSServer::RmsError(ResponseType resptype, uint32_t orderid,
                          uint32_t errorNo)
 {
@@ -380,7 +404,8 @@ void ORSServer::RmsError(ResponseType resptype, uint32_t orderid,
                {{"type", "rms"},
                 {"order_id", std::to_string(orderid)},
                 {"error_code", std::to_string(errorNo)},
-                {"message", "RMS error"}});
+                {"error_message", rmsErrorText(errorNo)},
+                {"message", "RMS rejected the request"}});
     delete resp;
 }
 
