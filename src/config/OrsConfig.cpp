@@ -107,6 +107,8 @@ OrsConfig OrsConfig::load(const std::string& path) {
   config.sessionStream = readInt(file, "SESSION_STREAM", 5);
   config.controlStream = readInt(file, "CONTROL_STREAM", 6);
   config.accountQueryTimeoutMs = readInt(file, "ACCOUNT_QUERY_TIMEOUT_MS", 5000);
+  config.instrumentQueryTimeoutMs =
+      readInt(file, "INSTRUMENT_QUERY_TIMEOUT_MS", 300000);
   config.rmsConfigFile = read(file, "RMS_CONFIG_FILE");
   config.rmsFirmwideConfigFile = read(file, "RMS_FIRMWIDE_CONFIG_FILE");
   return config;

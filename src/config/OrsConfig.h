@@ -31,6 +31,8 @@ struct OrsConfig {
   int sessionStream{5};
   int controlStream{6};
   int accountQueryTimeoutMs{5000};
+  // CTP ReqQryInstrument can take minutes on SimNow; the authority allows 300s.
+  int instrumentQueryTimeoutMs{300000};
   std::string rmsConfigFile;
   std::string rmsFirmwideConfigFile;
 

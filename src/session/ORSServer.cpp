@@ -804,7 +804,8 @@ void ORSServer::startInstrumentQueryWatchdog()
         return;
     }
     instrumentQueryWatchdog_ = std::thread([this] {
-        constexpr std::int64_t kTimeoutNanos = 10'000'000'000LL;
+        const std::int64_t kTimeoutNanos =
+            static_cast<std::int64_t>(config_.instrumentQueryTimeoutMs) * 1'000'000LL;
         while (!instrumentQueryWatchdogStop_.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
             if (instrumentQueryWatchdogStop_.load()) {
@@ -818,8 +819,10 @@ void ORSServer::startInstrumentQueryWatchdog()
                 static_cast<std::int64_t>(::ors::nowNanos());
             if (last != 0 && now > last && now - last > kTimeoutNanos) {
                 instrumentQueryInFlight_.store(false);
-                blockStartup("instrument query timeout",
-                             "no response within 10s");
+                blockStartup(
+                    "instrument query timeout",
+                    "no response within " +
+                        std::to_string(config_.instrumentQueryTimeoutMs) + "ms");
             }
         }
     });
