@@ -51,6 +51,7 @@ set(ORS_INCLUDE_DIRS
 
 add_library(ors_base STATIC
     src/infra/ConfigFile.cpp
+    src/infra/CrashHandler.cpp
     src/infra/EventId.cpp
     src/infra/ContractText.cpp
     src/infra/StringList.cpp

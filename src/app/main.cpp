@@ -15,6 +15,7 @@
 #include "marketdata/MDHandler.h"
 #include "session/ORSServer.h"
 #include "infra/LogFacade.h"
+#include "ors/base/CrashHandler.h"
 #include "ors/base/Log.h"
 #include "marketupdateNew.h"
 #include "transport/AeronClient.h"
@@ -91,6 +92,8 @@ int main(int argc, char** argv) {
     logContext.pid = static_cast<std::uint32_t>(getpid());
     ::ors::log::init(::ors::base::createLogger("ors", config.logPath),
                      logContext);
+    // crash diagnostics: a segfault leaves a stack next to the log
+    ::ors::base::installCrashHandler(config.logPath + ".crash");
 
     const char* configuredLock = std::getenv("CTP_SESSION_LOCK");
     const std::string lockPath =
