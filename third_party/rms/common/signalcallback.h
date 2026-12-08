@@ -1,6 +1,7 @@
 #ifndef SIGNALCALLBACK_H
 #define SIGNALCALLBACK_H
 
+#include <cstdio>
 #include <string.h>
 #include <string>
 #include <unordered_map>
@@ -171,8 +172,8 @@ namespace ors
     __VA_ARGS__                         \
 };
 
-#define SIGNAL_INIT(n)      \
-    void *callbackArray[n]; \
+#define SIGNAL_INIT(n)          \
+    void *callbackArray[n] = {}; \
     _REGISTER_SIGNAL_       \
     _INVOKE_SIGNAL_         \
     _INVOKE_SIGNAL_RETURNTYPE_
@@ -184,7 +185,13 @@ namespace ors
     ReturnType invokeSignal(Signals signalName, T... args)                                            \
     {                                                                                                 \
         auto cb = (::ors::callback::FunctorBase<ReturnType, T...> *)(callbackArray[signalName]); \
-        return (*cb)(args...);                                                                        \
+        if (cb == nullptr)                                                                              \
+        {                                                                                               \
+            std::fprintf(stderr, "rms: signal %d has no registered handler\n",                \
+                         static_cast<int>(signalName));                                            \
+            return ReturnType{};                                                                        \
+        }                                                                                               \
+        return (*cb)(args...);                                                                          \
     }
 
 #define _INVOKE_SIGNAL_                                                                         \
@@ -192,6 +199,12 @@ namespace ors
     void invokeSignal(Signals signalName, T... args)                                            \
     {                                                                                           \
         auto cb = (::ors::callback::FunctorBase<void, T...> *)(callbackArray[signalName]); \
+        if (cb == nullptr)                                                                      \
+        {                                                                                       \
+            std::fprintf(stderr, "rms: signal %d has no registered handler\n",            \
+                         static_cast<int>(signalName));                                        \
+            return;                                                                             \
+        }                                                                                       \
         (*cb)(args...);                                                                         \
     }
 
