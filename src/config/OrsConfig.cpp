@@ -110,6 +110,23 @@ OrsConfig OrsConfig::load(const std::string& path) {
   config.instrumentQueryTimeoutMs =
       readInt(file, "INSTRUMENT_QUERY_TIMEOUT_MS", 300000);
   config.rmsConfigFile = read(file, "RMS_CONFIG_FILE");
+  // RMS_PROFILE selects a limit profile published by quantlink-data:
+  //   RMS_PROFILE = strategy -> <DATA_ROOT>/current/config/rms/strategy.china.rms.xml
+  // It wins over RMS_CONFIG_FILE so instances never point at a machine-local copy.
+  const std::string rmsProfile = read(file, "RMS_PROFILE");
+  if (!rmsProfile.empty())
+  {
+    const char *dataRootEnv = std::getenv("QUANTLINK_DATA_ROOT");
+    const std::string dataRoot =
+        read(file, "DATA_ROOT",
+             dataRootEnv != nullptr && *dataRootEnv != '\0'
+                 ? dataRootEnv
+                 : "/var/lib/quantlink/data");
+    config.rmsConfigFile =
+        (std::filesystem::path(dataRoot) / "current" / "config" / "rms" /
+         (rmsProfile + ".china.rms.xml"))
+            .string();
+  }
   config.rmsFirmwideConfigFile = read(file, "RMS_FIRMWIDE_CONFIG_FILE");
   return config;
 }
