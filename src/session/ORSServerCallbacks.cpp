@@ -100,6 +100,25 @@ void ORSServer::OnRspUserLogin(CThostFtdcRspUserLoginField *pRspUserLogin,
 
   ReqSettlementInfoConfirm();
   rms_.impl().initRmsImpl(m_maxClients, m_rmsConfigFile, m_rmsFirmwideConfigFile, "");
+
+  // The company ORS wires both RMS signals (connect(&rms, this, &ORSServer::RmsError,
+  // RmsImpl::RMS_ERROR)). Our rewrite exposed the callbacks but never registered them,
+  // so a rejected order emitted into an empty slot: silent drop plus a null deref.
+  using RmsCallback = void (ORSServer::*)(::ors::infra::ResponseType, std::uint32_t,
+                                          std::uint32_t);
+  static RmsCallback rmsErrorMember = &ORSServer::RmsError;
+  static RmsCallback rmsWarningMember = &ORSServer::RmsWarning;
+  static auto *rmsErrorCallback =
+      new ::ors::callback::Functor<ORSServer, RmsCallback, void,
+                                   ::ors::infra::ResponseType, unsigned int, int>(
+          this, &rmsErrorMember);
+  static auto *rmsWarningCallback =
+      new ::ors::callback::Functor<ORSServer, RmsCallback, void,
+                                   ::ors::infra::ResponseType, unsigned int, int>(
+          this, &rmsWarningMember);
+  rms_.impl().registerSignal(::ors::infra::RmsImpl::RMS_ERROR, rmsErrorCallback);
+  rms_.impl().registerSignal(::ors::infra::RmsImpl::RMS_WARNING, rmsWarningCallback);
+
   rmsReady_ = true;
   m_logonResp = true;
 }
