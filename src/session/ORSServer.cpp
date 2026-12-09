@@ -86,6 +86,17 @@ std::string normalizedOrderStatus(char status) {
     }
 }
 
+// CTP fixed-size char arrays are space padded and not always terminated.
+std::string trimCtpText(const char *text, std::size_t size = 81) {
+    if (text == nullptr) {
+        return "";
+    }
+    std::string value(text, strnlen(text, size));
+    const auto first = value.find_first_not_of(" \t\r\n");
+    const auto last = value.find_last_not_of(" \t\r\n");
+    return first == std::string::npos ? "" : value.substr(first, last - first + 1);
+}
+
 void copyText(char *dest, std::size_t size, const char *src) {
     if (size == 0) {
         return;
@@ -1214,21 +1225,28 @@ void ORSServer::OnRspOrderInsert(CThostFtdcInputOrderField *pInputOrder, CThostF
         // ordinfo.Qty = pInputOrder->VolumeTotalOriginal;
 
         strcpy(ordinfo.OrderSysID, pInputOrder->OrderRef);
+        // CTP carries the exchange reject reason on the response info; without
+        // these fields the reject is unexplainable after the fact.
+        const std::int64_t errorCode = pRspInfo != nullptr ? pRspInfo->ErrorID : 0;
+        const std::string errorText =
+            pRspInfo != nullptr ? trimCtpText(pRspInfo->ErrorMsg) : std::string();
         // switch(rms_.impl().getLastRequestOutgoingState (response))
         switch (ordinfo.requestType)
         {
         case NEWORDER:
             response.Response_Type = ORDER_ERROR;
             logOrderEvent("ors.order.rejected", "order rejected by exchange",
-                          ordinfo, "rejected", OrderLogLevel::Error, 0,
-                          ordinfo.Price, ordinfo.Qty, 0, ordinfo.Qty);
+                          ordinfo, "rejected", OrderLogLevel::Error, errorCode,
+                          ordinfo.Price, ordinfo.Qty, 0, ordinfo.Qty,
+                          errorText.c_str(), "ctp_rsp_order_insert");
             bRemoveOrder = true;
             break;
         case CANCELORDER:
             response.Response_Type = CANCEL_ORDER_REJECT;
             logOrderEvent("ors.order.cancel_rejected", "order cancel rejected",
-                          ordinfo, "rejected", OrderLogLevel::Error, 0,
-                          ordinfo.Price, ordinfo.Qty, 0, ordinfo.Qty);
+                          ordinfo, "rejected", OrderLogLevel::Error, errorCode,
+                          ordinfo.Price, ordinfo.Qty, 0, ordinfo.Qty,
+                          errorText.c_str(), "ctp_rsp_order_action");
             bRemoveOrder = false;
             break;
         default:
@@ -1341,7 +1359,8 @@ void ORSServer::OnErrRtnOrderInsert(CThostFtdcInputOrderField *pInputOrder, CTho
             logOrderEvent("ors.order.rejected", "order rejected by exchange",
                           ordinfo, "rejected", OrderLogLevel::Error,
                           pRspInfo->ErrorID, ordinfo.Price, ordinfo.Qty, 0,
-                          ordinfo.Qty, pRspInfo->ErrorMsg);
+                          ordinfo.Qty, trimCtpText(pRspInfo->ErrorMsg).c_str(),
+                          "ctp_errtn_order");
             bRemoveOrder = true;
             break;
         case CANCELORDER:
@@ -1349,7 +1368,8 @@ void ORSServer::OnErrRtnOrderInsert(CThostFtdcInputOrderField *pInputOrder, CTho
             logOrderEvent("ors.order.cancel_rejected", "order cancel rejected",
                           ordinfo, "rejected", OrderLogLevel::Error,
                           pRspInfo->ErrorID, ordinfo.Price, ordinfo.Qty, 0,
-                          ordinfo.Qty, pRspInfo->ErrorMsg);
+                          ordinfo.Qty, trimCtpText(pRspInfo->ErrorMsg).c_str(),
+                          "ctp_errtn_order");
             break;
         default:
             response.Response_Type = ORDER_ERROR;
@@ -1540,6 +1560,12 @@ void ORSServer::OnRtnOrder(CThostFtdcOrderField *pOrder)
         }
         break;
     case THOST_FTDC_OSS_InsertRejected:
+    {
+        // StatusMsg is where the exchange writes the human readable reject
+        // reason; OrderSubmitStatus alone says only "rejected".
+        const std::string rejectText = trimCtpText(pOrder->StatusMsg);
+        const std::string rejectRawStatus(1, pOrder->OrderStatus);
+        const std::string rejectRawStatusName = ctpOrderStatusName(pOrder->OrderStatus);
         switch (ordinfo.requestType)
         {
         case NEWORDER:
@@ -1547,7 +1573,9 @@ void ORSServer::OnRtnOrder(CThostFtdcOrderField *pOrder)
             PushUpdate(&response);
             logOrderEvent("ors.order.rejected", "order rejected by exchange",
                           ordinfo, "rejected", OrderLogLevel::Error, 0,
-                          ordinfo.Price, ordinfo.Qty, 0, ordinfo.Qty);
+                          ordinfo.Price, ordinfo.Qty, 0, ordinfo.Qty,
+                          rejectText.c_str(), "ctp_order_report",
+                          rejectRawStatus.c_str(), rejectRawStatusName.c_str());
             bRemoveOrder = true;
             break;
         case CANCELORDER:
@@ -1555,7 +1583,9 @@ void ORSServer::OnRtnOrder(CThostFtdcOrderField *pOrder)
             PushUpdate(&response);
             logOrderEvent("ors.order.cancel_rejected", "order cancel rejected",
                           ordinfo, "rejected", OrderLogLevel::Error, 0,
-                          ordinfo.Price, ordinfo.Qty, 0, ordinfo.Qty);
+                          ordinfo.Price, ordinfo.Qty, 0, ordinfo.Qty,
+                          rejectText.c_str(), "ctp_order_report",
+                          rejectRawStatus.c_str(), rejectRawStatusName.c_str());
             break;
         default:
             // ordinfo.Qty = pOrder->VolumeTotalOriginal;
@@ -1563,11 +1593,13 @@ void ORSServer::OnRtnOrder(CThostFtdcOrderField *pOrder)
             PushUpdate(&response);
             logOrderEvent("ors.order.unknown_status", "unknown order reject",
                           ordinfo, "unknown", OrderLogLevel::Warn, 0,
-                          ordinfo.Price, ordinfo.Qty, 0, ordinfo.Qty);
+                          ordinfo.Price, ordinfo.Qty, 0, ordinfo.Qty,
+                          rejectText.c_str(), "ctp_order_report");
             bRemoveOrder = true;
             break;
         }
         break;
+    }
     default:
         /*
          * cases covered here
