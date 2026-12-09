@@ -7,6 +7,8 @@
 
 #include "rmsimpl.hpp"
 
+#include <string>
+
 void ORSServer::OnRspAuthenticate(CThostFtdcRspAuthenticateField *,
                                   CThostFtdcRspInfoField *pRspInfo, int,
                                   bool) {
@@ -99,7 +101,25 @@ void ORSServer::OnRspUserLogin(CThostFtdcRspUserLoginField *pRspUserLogin,
   }
 
   ReqSettlementInfoConfirm();
-  rms_.impl().initRmsImpl(m_maxClients, m_rmsConfigFile, m_rmsFirmwideConfigFile, "");
+  try
+  {
+    rms_.impl().initRmsImpl(m_maxClients, m_rmsConfigFile, m_rmsFirmwideConfigFile, "");
+  }
+  catch (const std::exception &error)
+  {
+    blockStartup("rms config load failed", std::string(m_rmsConfigFile) + ": " + error.what());
+    return;
+  }
+  catch (const std::string &error)
+  {
+    blockStartup("rms config load failed", std::string(m_rmsConfigFile) + ": " + error);
+    return;
+  }
+  catch (...)
+  {
+    blockStartup("rms config load failed", m_rmsConfigFile);
+    return;
+  }
 
   // The company ORS wires both RMS signals (connect(&rms, this, &ORSServer::RmsError,
   // RmsImpl::RMS_ERROR)). Our rewrite exposed the callbacks but never registered them,

@@ -123,7 +123,7 @@ OrsConfig OrsConfig::load(const std::string& path) {
                  ? dataRootEnv
                  : "/var/lib/quantlink/data");
     config.rmsConfigFile =
-        (std::filesystem::path(dataRoot) / "current" / "config" / "rms" /
+        (std::filesystem::path(dataRoot) / "config" / "rms" /
          (rmsProfile + ".china.rms.xml"))
             .string();
   }
