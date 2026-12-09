@@ -573,6 +573,27 @@ void ORSServer::resolveExchangeType(RequestMsg &request)
                {"message", "exchange type resolved from contract table"}});
 }
 
+void ORSServer::checkTimestampUnit(const RequestMsg &request)
+{
+    // RMS sizes the order-frequency window in nanoseconds (rmschecks.cpp scales
+    // the configured seconds by NANO_SECONDS). A client that sends milliseconds
+    // or a monotonic clock makes every request look like it arrived inside the
+    // window, so everything past the limit is rejected with 100107 while the
+    // real rate is low. Warn once instead of silently trading on a wrong clock.
+    constexpr std::uint64_t kPlausibleEpochNanos = 100'000'000'000'000'000ULL;
+    if (request.TimeStamp == 0 || request.TimeStamp >= kPlausibleEpochNanos) {
+        return;
+    }
+    if (timestampUnitWarned_.exchange(true)) {
+        return;
+    }
+    log::warn("ors.order.timestamp_unit",
+              {{"type", "order"},
+               {"order_id", std::to_string(request.OrderID)},
+               {"timestamp", std::to_string(request.TimeStamp)},
+               {"message", "request timestamp is not epoch nanoseconds; RMS order frequency will misfire"}});
+}
+
 void ORSServer::ProcessRequest(RequestMsg *req)
 {
     RequestMsgSerializer rs(*req);
@@ -590,6 +611,7 @@ void ORSServer::ProcessRequest(RequestMsg *req)
         return;
     }
     resolveExchangeType(*req);
+    checkTimestampUnit(*req);
     switch (req->Request_Type)
     {
     case NEWORDER:

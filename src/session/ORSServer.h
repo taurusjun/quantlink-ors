@@ -83,6 +83,8 @@ public:
     /// Fills RequestMsg::Exchange_Type from the contract table when the client
     /// did not send a usable exchange code.
     void resolveExchangeType(::ors::infra::RequestMsg &);
+    /// Warns once when a client sends a timestamp in the wrong unit.
+    void checkTimestampUnit(const ::ors::infra::RequestMsg &);
     inline __attribute__((always_inline)) void PushUpdate(::ors::infra::ResponseMsg *);
     inline __attribute__((always_inline)) bool OrderCrossCheck(::ors::infra::RequestMsg *);
     void RmsError(::ors::infra::ResponseType, std::uint32_t, std::uint32_t);
@@ -206,6 +208,7 @@ private:
     std::atomic_bool startupComplete_{false};
     std::size_t nextWhitelistIndex_{0};
     bool instrumentQueryFinalized_{false};
+    std::atomic_bool timestampUnitWarned_{false};
     std::thread instrumentQueryWatchdog_;
     std::atomic_bool instrumentQueryWatchdogStop_{false};
     std::atomic_bool instrumentQueryInFlight_{false};
