@@ -24,7 +24,8 @@ struct Scenario {
 };
 
 std::unique_ptr<::ors::StartupQuery> makeQuery(Scenario& scenario,
-                                               int orderResult = 0) {
+                                               int orderResult = 0,
+                                               TThostFtdcSessionIDType ownSession = 0) {
   return std::make_unique<::ors::StartupQuery>(
       scenario.positions, ::ors::OrsConfig{},
       [&](CThostFtdcQryInvestorPositionField&) {
@@ -39,7 +40,8 @@ std::unique_ptr<::ors::StartupQuery> makeQuery(Scenario& scenario,
       [&](std::string_view reason) {
         ++scenario.blockedCalls;
         scenario.blockedReason = std::string(reason);
-      });
+      },
+      [ownSession] { return ownSession; });
 }
 
 void runPositionPhase(::ors::StartupQuery& query) {
@@ -91,7 +93,19 @@ int main() {
   CThostFtdcOrderField order{};
   std::strcpy(order.OrderRef, "000000000001");
   order.OrderStatus = THOST_FTDC_OST_NoTradeQueueing;
+  order.SessionID = 7;
   liveQuery->onOrders(&order, nullptr, true);
+
+  // The query result can carry an order this session just sent; that is not a
+  // leftover, so a matching session id must not block startup.
+  Scenario own;
+  auto ownQuery = makeQuery(own, 0, 7);
+  runPositionPhase(*ownQuery);
+  CThostFtdcOrderField ownOrder{};
+  std::strcpy(ownOrder.OrderRef, "000000000002");
+  ownOrder.OrderStatus = THOST_FTDC_OST_NoTradeQueueing;
+  ownOrder.SessionID = 7;
+  ownQuery->onOrders(&ownOrder, nullptr, true);
 
   Scenario failed;
   auto failedQuery = makeQuery(failed, -1);
@@ -123,6 +137,11 @@ int main() {
     std::cerr << "live callbacks: ready=" << live.readyCalls
               << " blocked=" << live.blockedCalls
               << " reason=" << live.blockedReason << '\n';
+    return 1;
+  }
+  if (own.readyCalls != 1 || own.blockedCalls != 0) {
+    std::cerr << "own-session callbacks: ready=" << own.readyCalls
+              << " blocked=" << own.blockedCalls << '\n';
     return 1;
   }
   if (failed.readyCalls != 0 || failed.blockedCalls != 1) {

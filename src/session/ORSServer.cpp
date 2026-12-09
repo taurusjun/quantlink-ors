@@ -228,7 +228,8 @@ ORSServer::ORSServer(::ors::OrsConfig config, ::ors::OrsTransport& transport,
                       {"severity", "P1"},
                       {"reason", std::string(reason)},
                       {"message", "ORS startup blocked; manual intervention required"}});
-        });
+        },
+        [this] { return SESSION_ID; });
 
     registerStats();
 

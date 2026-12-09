@@ -414,6 +414,17 @@ sourcePublicationEpoch 每次 publication 重建递增
 重连不查询订单/成交，不做 ORS 内 reconciliation gate。
 account/position 查询周期在重新 READY 后恢复；失败不影响 READY。
 
+启动时的查询与门禁（`src/query/StartupQuery.cpp`）：登录并确认结算后，先查持仓建 `PositionTable`，再查当日订单；发现仍在途的订单即 `ors.startup.blocked`（P1，`restart_blocked=true`），进程以退出码 78 结束，等人工清理后重启。
+
+在途判定只认两件事（`src/execution/OpenOrderGuard.cpp`）：
+
+```text
+OrderStatus 既非 AllTraded 也非 Canceled
+且 SessionID 不等于本进程当前登录的会话
+```
+
+排除本会话是自己的订单：订单查询在进程开始交易之前发出，结果里可能已经包含本进程刚提交的单，把它当遗留会阻断一次正常启动。日志里的 `count` 与 `order_refs` 只统计这些真正在途的行。
+
 ---
 
 ## 10. 传输与失败

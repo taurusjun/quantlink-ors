@@ -24,11 +24,11 @@ const char* positionDateName(char date) {
 StartupQuery::StartupQuery(PositionTable& positions, OrsConfig config,
                            PositionRequest positionRequest,
                            OrderRequest orderRequest, ReadyCallback ready,
-                           BlockedCallback blocked)
+                           BlockedCallback blocked, SessionIdCallback sessionId)
     : positions_(positions), config_(std::move(config)),
       positionRequest_(std::move(positionRequest)),
       orderRequest_(std::move(orderRequest)), ready_(std::move(ready)),
-      blocked_(std::move(blocked)) {}
+      blocked_(std::move(blocked)), sessionId_(std::move(sessionId)) {}
 
 void StartupQuery::block(std::string_view reason) {
   if (blocked_) {
@@ -151,13 +151,12 @@ void StartupQuery::onOrders(CThostFtdcOrderField* order,
     return;
   }
 
-  if (hasLiveOrders(pendingOrders_)) {
+  const TThostFtdcSessionIDType ownSession = sessionId_ ? sessionId_() : 0;
+  const std::vector<CThostFtdcOrderField> live =
+      liveOrders(pendingOrders_, ownSession);
+  if (!live.empty()) {
     std::string refs;
-    for (const auto& row : pendingOrders_) {
-      if (row.OrderStatus == THOST_FTDC_OST_AllTraded ||
-          row.OrderStatus == THOST_FTDC_OST_Canceled) {
-        continue;
-      }
+    for (const auto& row : live) {
       if (!refs.empty()) refs += ',';
       refs += row.OrderRef;
       if (refs.size() >= 512) break;
@@ -167,7 +166,7 @@ void StartupQuery::onOrders(CThostFtdcOrderField* order,
                 {"account_id", config_.accountId},
                 {"severity", "P1"},
                 {"message", "CTP has live orders at startup"},
-                {"count", static_cast<int>(pendingOrders_.size())},
+                {"count", static_cast<int>(live.size())},
                 {"order_refs", refs},
                 {"action", "manual_intervention_required"},
                 {"restart_blocked", true}});
