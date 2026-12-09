@@ -1,4 +1,5 @@
 build/
+build-deploy/
 cmake-build-*/
 .idea/
 .vscode/
