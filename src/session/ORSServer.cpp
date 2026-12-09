@@ -97,8 +97,7 @@ std::string trimCtpText(const char *text, std::size_t size = 81) {
     return first == std::string::npos ? "" : value.substr(first, last - first + 1);
 }
 
-void copyText(char *dest, std::size_t size, const char *src) {
-    if (size == 0) {
+void copyText(char *dest, std::size_t size, const char *src) {    if (size == 0) {
         return;
     }
     strncpy(dest, src, size - 1);
@@ -538,6 +537,42 @@ void ORSServer::OnRspUserLogout(CThostFtdcUserLogoutField *pUserLogout, CThostFt
 }
 
 /******************************* SENDING ORDERS ***************************/
+void ORSServer::resolveExchangeType(RequestMsg &request)
+{
+    if (::ors::knownExchangeCode(request.Exchange_Type)) {
+        return;
+    }
+    const unsigned char requested = request.Exchange_Type;
+    const std::string symbol =
+        trimCtpText(request.Contract_Description.Symbol, md::MAX_SYMBOL_SIZE - 1);
+    unsigned char resolved = 0;
+    const auto iter = m_symbolMap.find(symbol);
+    if (iter != m_symbolMap.end()) {
+        resolved = ::ors::exchangeCodeFromCtpName(iter->second.ExchangeID);
+    }
+    if (resolved == 0) {
+        // Never guess: an unknown exchange would silently pick the non-SHFE
+        // offset flags and an empty cancel ExchangeID.
+        log::warn("ors.order.exchange_unknown",
+                  {{"type", "order"},
+                   {"order_id", std::to_string(request.OrderID)},
+                   {"instrument", symbol},
+                   {"requested_exchange_type", std::to_string(static_cast<int>(requested))},
+                   {"message", "exchange type unresolved"}});
+        return;
+    }
+    request.Exchange_Type = resolved;
+    log::info("ors.order.exchange_resolved",
+              {{"type", "order"},
+               {"order_id", std::to_string(request.OrderID)},
+               {"instrument", symbol},
+               {"requested_exchange_type", std::to_string(static_cast<int>(requested))},
+               {"exchange_type", std::to_string(static_cast<int>(resolved))},
+               {"exchange_id", ::ors::exchangeCodeName(resolved)},
+               {"exchange_source", "contract"},
+               {"message", "exchange type resolved from contract table"}});
+}
+
 void ORSServer::ProcessRequest(RequestMsg *req)
 {
     RequestMsgSerializer rs(*req);
@@ -554,6 +589,7 @@ void ORSServer::ProcessRequest(RequestMsg *req)
         RejectOrder(req, "RMS not ready");
         return;
     }
+    resolveExchangeType(*req);
     switch (req->Request_Type)
     {
     case NEWORDER:

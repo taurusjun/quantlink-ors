@@ -80,6 +80,9 @@ public:
     void RegisterClient(const ::ors::ClientRegisterRequest&);
     void QueryAccount(const ::ors::AccountQueryRequest&);
     void RejectOrder(::ors::infra::RequestMsg *, const char *);
+    /// Fills RequestMsg::Exchange_Type from the contract table when the client
+    /// did not send a usable exchange code.
+    void resolveExchangeType(::ors::infra::RequestMsg &);
     inline __attribute__((always_inline)) void PushUpdate(::ors::infra::ResponseMsg *);
     inline __attribute__((always_inline)) bool OrderCrossCheck(::ors::infra::RequestMsg *);
     void RmsError(::ors::infra::ResponseType, std::uint32_t, std::uint32_t);

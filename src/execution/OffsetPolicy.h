@@ -16,4 +16,14 @@ struct OffsetDecision {
 OffsetDecision chooseOffset(const OffsetReservation& reservation,
                             std::int16_t exchangeType);
 
+/// True for the exchange codes the request layer can act on.
+bool knownExchangeCode(unsigned char code);
+
+/// CTP ExchangeID ("SHFE", "CZCE", ...) to the RMS exchange code. Returns 0
+/// when the name is not one of the supported exchanges.
+unsigned char exchangeCodeFromCtpName(const char* name);
+
+/// RMS exchange code to the CTP ExchangeID; "UNKNOWN" when unset.
+const char* exchangeCodeName(unsigned char code);
+
 }  // namespace ors
