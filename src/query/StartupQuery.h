@@ -27,7 +27,7 @@ class StartupQuery {
   StartupQuery(PositionTable& positions, OrsConfig config,
                PositionRequest positionRequest, OrderRequest orderRequest,
                ReadyCallback ready, BlockedCallback blocked,
-               SessionIdCallback sessionId);
+               SessionIdCallback sessionId, bool allowLiveOrders = false);
 
   void requestPosition();
   void onPosition(CThostFtdcInvestorPositionField* position,
@@ -47,6 +47,7 @@ class StartupQuery {
   ReadyCallback ready_;
   BlockedCallback blocked_;
   SessionIdCallback sessionId_;
+  bool allowLiveOrders_{false};
   std::vector<PositionRow> pendingPositions_;
   std::vector<CThostFtdcOrderField> pendingOrders_;
   bool orderQueryIssued_{false};

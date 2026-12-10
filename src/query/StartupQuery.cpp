@@ -24,11 +24,13 @@ const char* positionDateName(char date) {
 StartupQuery::StartupQuery(PositionTable& positions, OrsConfig config,
                            PositionRequest positionRequest,
                            OrderRequest orderRequest, ReadyCallback ready,
-                           BlockedCallback blocked, SessionIdCallback sessionId)
+                           BlockedCallback blocked, SessionIdCallback sessionId,
+                           bool allowLiveOrders)
     : positions_(positions), config_(std::move(config)),
       positionRequest_(std::move(positionRequest)),
       orderRequest_(std::move(orderRequest)), ready_(std::move(ready)),
-      blocked_(std::move(blocked)), sessionId_(std::move(sessionId)) {}
+      blocked_(std::move(blocked)), sessionId_(std::move(sessionId)),
+      allowLiveOrders_(allowLiveOrders) {}
 
 void StartupQuery::block(std::string_view reason) {
   if (blocked_) {
@@ -170,7 +172,19 @@ void StartupQuery::onOrders(CThostFtdcOrderField* order,
                 {"order_refs", refs},
                 {"action", "manual_intervention_required"},
                 {"restart_blocked", true}});
-    block("live orders at startup");
+    if (allowLiveOrders_) {
+      log::warn("ors.startup.live_orders_override",
+                {{"type", "system"},
+                 {"account_id", config_.accountId},
+                 {"severity", "P1"},
+                 {"count", static_cast<int>(live.size())},
+                 {"message", "starting with live orders: operator override"}});
+      if (ready_) {
+        ready_();
+      }
+    } else {
+      block("live orders at startup");
+    }
   } else {
     log::info("ors.startup.orders_flat",
               {{"type", "system"},

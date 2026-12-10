@@ -25,7 +25,8 @@ struct Scenario {
 
 std::unique_ptr<::ors::StartupQuery> makeQuery(Scenario& scenario,
                                                int orderResult = 0,
-                                               TThostFtdcSessionIDType ownSession = 0) {
+                                               TThostFtdcSessionIDType ownSession = 0,
+                                               bool allowLiveOrders = false) {
   return std::make_unique<::ors::StartupQuery>(
       scenario.positions, ::ors::OrsConfig{},
       [&](CThostFtdcQryInvestorPositionField&) {
@@ -41,7 +42,8 @@ std::unique_ptr<::ors::StartupQuery> makeQuery(Scenario& scenario,
         ++scenario.blockedCalls;
         scenario.blockedReason = std::string(reason);
       },
-      [ownSession] { return ownSession; });
+      [ownSession] { return ownSession; },
+      allowLiveOrders);
 }
 
 void runPositionPhase(::ors::StartupQuery& query) {
@@ -107,6 +109,16 @@ int main() {
   ownOrder.SessionID = 7;
   ownQuery->onOrders(&ownOrder, nullptr, true);
 
+  // An explicit operator override trades on with the leftovers on the book.
+  Scenario overridden;
+  auto overriddenQuery = makeQuery(overridden, 0, 0, true);
+  runPositionPhase(*overriddenQuery);
+  CThostFtdcOrderField leftover{};
+  std::strcpy(leftover.OrderRef, "000000000003");
+  leftover.OrderStatus = THOST_FTDC_OST_NoTradeQueueing;
+  leftover.SessionID = 3;
+  overriddenQuery->onOrders(&leftover, nullptr, true);
+
   Scenario failed;
   auto failedQuery = makeQuery(failed, -1);
   failedQuery->requestPosition();
@@ -142,6 +154,11 @@ int main() {
   if (own.readyCalls != 1 || own.blockedCalls != 0) {
     std::cerr << "own-session callbacks: ready=" << own.readyCalls
               << " blocked=" << own.blockedCalls << '\n';
+    return 1;
+  }
+  if (overridden.readyCalls != 1 || overridden.blockedCalls != 0) {
+    std::cerr << "override callbacks: ready=" << overridden.readyCalls
+              << " blocked=" << overridden.blockedCalls << '\n';
     return 1;
   }
   if (failed.readyCalls != 0 || failed.blockedCalls != 1) {
