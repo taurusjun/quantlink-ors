@@ -24,13 +24,11 @@ const char* positionDateName(char date) {
 StartupQuery::StartupQuery(PositionTable& positions, OrsConfig config,
                            PositionRequest positionRequest,
                            OrderRequest orderRequest, ReadyCallback ready,
-                           BlockedCallback blocked, SessionIdCallback sessionId,
-                           bool allowLiveOrders)
+                           BlockedCallback blocked)
     : positions_(positions), config_(std::move(config)),
       positionRequest_(std::move(positionRequest)),
       orderRequest_(std::move(orderRequest)), ready_(std::move(ready)),
-      blocked_(std::move(blocked)), sessionId_(std::move(sessionId)),
-      allowLiveOrders_(allowLiveOrders) {}
+      blocked_(std::move(blocked)) {}
 
 void StartupQuery::block(std::string_view reason) {
   if (blocked_) {
@@ -153,12 +151,13 @@ void StartupQuery::onOrders(CThostFtdcOrderField* order,
     return;
   }
 
-  const TThostFtdcSessionIDType ownSession = sessionId_ ? sessionId_() : 0;
-  const std::vector<CThostFtdcOrderField> live =
-      liveOrders(pendingOrders_, ownSession);
-  if (!live.empty()) {
+  if (hasLiveOrders(pendingOrders_)) {
     std::string refs;
-    for (const auto& row : live) {
+    for (const auto& row : pendingOrders_) {
+      if (row.OrderStatus == THOST_FTDC_OST_AllTraded ||
+          row.OrderStatus == THOST_FTDC_OST_Canceled) {
+        continue;
+      }
       if (!refs.empty()) refs += ',';
       refs += row.OrderRef;
       if (refs.size() >= 512) break;
@@ -168,23 +167,11 @@ void StartupQuery::onOrders(CThostFtdcOrderField* order,
                 {"account_id", config_.accountId},
                 {"severity", "P1"},
                 {"message", "CTP has live orders at startup"},
-                {"count", static_cast<int>(live.size())},
+                {"count", static_cast<int>(pendingOrders_.size())},
                 {"order_refs", refs},
                 {"action", "manual_intervention_required"},
                 {"restart_blocked", true}});
-    if (allowLiveOrders_) {
-      log::error("ors.startup.live_orders_override",
-                {{"type", "system"},
-                 {"account_id", config_.accountId},
-                 {"severity", "P1"},
-                 {"count", static_cast<int>(live.size())},
-                 {"message", "starting with live orders: operator override"}});
-      if (ready_) {
-        ready_();
-      }
-    } else {
-      block("live orders at startup");
-    }
+    block("live orders at startup");
   } else {
     log::info("ors.startup.orders_flat",
               {{"type", "system"},

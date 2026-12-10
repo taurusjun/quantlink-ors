@@ -35,9 +35,6 @@ struct OrsConfig {
   int instrumentQueryTimeoutMs{300000};
   std::string rmsConfigFile;
   std::string rmsFirmwideConfigFile;
-  /// Operator override: start even though CTP still reports live orders. The
-  /// leftovers stay with the venue and the alarm stays in the log (P1).
-  bool startupLiveOrderOverride{false};
 
   static OrsConfig load(const std::string& path);
 };

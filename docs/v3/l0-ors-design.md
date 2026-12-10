@@ -414,27 +414,6 @@ sourcePublicationEpoch 每次 publication 重建递增
 重连不查询订单/成交，不做 ORS 内 reconciliation gate。
 account/position 查询周期在重新 READY 后恢复；失败不影响 READY。
 
-启动时的查询与门禁（`src/query/StartupQuery.cpp`）：登录并确认结算后，先查持仓建 `PositionTable`，再查当日订单；发现仍在途的订单即 `ors.startup.blocked`（P1，`restart_blocked=true`），进程以退出码 78 结束，等人工清理后重启。
-
-在途判定只认两件事（`src/execution/OpenOrderGuard.cpp`）：
-
-```text
-OrderStatus 既非 AllTraded 也非 Canceled
-且 SessionID 不等于本进程当前登录的会话
-```
-
-排除本会话是自己的订单：订单查询在进程开始交易之前发出，结果里可能已经包含本进程刚提交的单，把它当遗留会阻断一次正常启动。日志里的 `count` 与 `order_refs` 只统计这些真正在途的行。
-
-遗留单可能撤不掉：CTP 对上一进程报的单返回 `NoTradeQueueing` 而 `ReqOrderAction` 不生效，只能等交易所日终清扫。运营入口是实例配置里的显式覆盖：
-
-```text
-STARTUP_LIVE_ORDER_OVERRIDE = 1
-```
-
-打开后启动继续，P1 告警 `ors.startup.live_orders_override` 留在日志里；默认关闭，仍按上表阻断。这是唯一允许带着在途单启动的路径，不是自动重试。
-
-响应投递失败会被 Aeron 静默丢弃，客户端于是看不到成交与拒单。`publishResponse()` 在三个出口（普通回报、RMS 拒单、RMS 警告）检查返回值，失败记 `ors.response.dropped`（P1，带 `source`、`response_type`、`order_id`）。
-
 ---
 
 ## 10. 传输与失败

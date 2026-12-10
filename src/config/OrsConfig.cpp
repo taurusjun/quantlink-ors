@@ -128,10 +128,6 @@ OrsConfig OrsConfig::load(const std::string& path) {
             .string();
   }
   config.rmsFirmwideConfigFile = read(file, "RMS_FIRMWIDE_CONFIG_FILE");
-  const std::string liveOrderOverride =
-      read(file, "STARTUP_LIVE_ORDER_OVERRIDE", "0");
-  config.startupLiveOrderOverride =
-      liveOrderOverride == "1" || liveOrderOverride == "true";
   return config;
 }
 
