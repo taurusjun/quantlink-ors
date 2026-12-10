@@ -173,7 +173,7 @@ void StartupQuery::onOrders(CThostFtdcOrderField* order,
                 {"action", "manual_intervention_required"},
                 {"restart_blocked", true}});
     if (allowLiveOrders_) {
-      log::warn("ors.startup.live_orders_override",
+      log::error("ors.startup.live_orders_override",
                 {{"type", "system"},
                  {"account_id", config_.accountId},
                  {"severity", "P1"},
