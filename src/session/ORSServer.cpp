@@ -410,7 +410,7 @@ void ORSServer::RmsError(ResponseType resptype, uint32_t orderid,
     resp->ErrorCode = errorNo;
     ensureEventId(*resp);
     resp->TimeStamp = ::ors::nowNanos();
-    transport_.sendResponse(*resp);
+    publishResponse(*resp, "rms-reject");
     log::error("ors.rms.error",
                {{"type", "rms"},
                 {"order_id", std::to_string(orderid)},
@@ -429,7 +429,7 @@ void ORSServer::RmsWarning(ResponseType resptype, uint32_t orderid,
     resp->ErrorCode = errorNo;
     ensureEventId(*resp);
     resp->TimeStamp = ::ors::nowNanos();
-    transport_.sendResponse(*resp);
+    publishResponse(*resp, "rms-warning");
     log::warn("ors.rms.warning",
               {{"type", "rms"},
                {"order_id", std::to_string(orderid)},
@@ -662,12 +662,33 @@ void ORSServer::SendCancelOrder(RequestMsg *request)
 }
 
 
+/**
+ * A response nobody subscribed to is dropped by Aeron without an error, and the
+ * client then trades blind: no fill, no reject, no cancel confirmation reaches the
+ * strategy ledger. Report it instead of losing it silently.
+ */
+bool ORSServer::publishResponse(ResponseMsg &response, const char *source)
+{
+    const bool published = transport_.sendResponse(response);
+    if (!published) {
+        log::error("ors.response.dropped",
+                   {{"type", "system"},
+                    {"account_id", config_.accountId},
+                    {"severity", "P1"},
+                    {"source", std::string(source)},
+                    {"response_type", static_cast<int>(response.Response_Type)},
+                    {"order_id", std::to_string(response.OrderID)},
+                    {"message", "response stream has no subscriber; response dropped"}});
+    }
+    return published;
+}
+
 void ORSServer::PushUpdate(ResponseMsg *resp)
 {
     ensureEventId(*resp);
     resp->TimeStamp = ::ors::nowNanos();
     // m_responseInterface->lock();
-    transport_.sendResponse(*resp);
+    publishResponse(*resp, "update");
     ::ors::metrics().record(respEnqueue,
                              ::ors::nowNanos() - resp->TimeStamp);
     // m_responseInterface->unlock();

@@ -86,6 +86,8 @@ public:
     /// Warns once when a client sends a timestamp in the wrong unit.
     void checkTimestampUnit(const ::ors::infra::RequestMsg &);
     inline __attribute__((always_inline)) void PushUpdate(::ors::infra::ResponseMsg *);
+    /// Publishes one response and reports a dropped frame; returns whether it landed.
+    bool publishResponse(::ors::infra::ResponseMsg &response, const char *source);
     inline __attribute__((always_inline)) bool OrderCrossCheck(::ors::infra::RequestMsg *);
     void RmsError(::ors::infra::ResponseType, std::uint32_t, std::uint32_t);
     void RmsWarning(::ors::infra::ResponseType, std::uint32_t, std::uint32_t);
