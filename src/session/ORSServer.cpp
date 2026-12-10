@@ -670,6 +670,14 @@ void ORSServer::SendCancelOrder(RequestMsg *request)
  */
 bool ORSServer::publishResponse(ResponseMsg &response, const char *source)
 {
+    // One account per ORS: every response belongs to it. Several call sites build a
+    // ResponseMsg by hand (exchange rejects, cancel rejects, RMS errors) and never
+    // set AccountID; a client that filters responses by account then drops the whole
+    // frame and trades blind. Stamp it at the single sending point instead.
+    if (response.AccountID[0] == '\0') {
+        std::strncpy(response.AccountID, config_.accountId.c_str(),
+                     sizeof(response.AccountID) - 1);
+    }
     const bool published = transport_.sendResponse(response);
     if (!published) {
         log::error("ors.response.dropped",
