@@ -668,6 +668,16 @@ void ORSServer::SendCancelOrder(RequestMsg *request)
  */
 bool ORSServer::publishResponse(ResponseMsg &response, const char *source)
 {
+    // One account per ORS: every response belongs to it. Several call sites build a
+    // ResponseMsg on the stack without clearing it (new-order confirms, exchange
+    // rejects, cancel rejects, RMS errors), so AccountID can hold leftover bytes or
+    // nothing at all. The client filters responses by account — the authority's
+    // connector does the same in TICKERS_ON_ONE_ACCOUNT_FILTER
+    // (hftbase/Connector/src/connector.cpp:844) — so stamp it here, at the single
+    // sending point, instead of trusting each caller.
+    std::memset(response.AccountID, 0, sizeof(response.AccountID));
+    std::strncpy(response.AccountID, config_.accountId.c_str(),
+                 sizeof(response.AccountID) - 1);
     const bool published = transport_.sendResponse(response);
     if (!published) {
         log::error("ors.response.dropped",
