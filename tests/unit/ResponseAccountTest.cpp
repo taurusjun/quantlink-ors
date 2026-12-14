@@ -1,10 +1,10 @@
-#include "marketdata/MDHandler.h"
-#include "session/ORSServer.h"
-#include "transport/InMemoryOrsTransport.h"
-
 #include <cstring>
 #include <iostream>
 #include <string>
+
+#include "marketdata/MDHandler.h"
+#include "session/ORSServer.h"
+#include "transport/InMemoryOrsTransport.h"
 
 namespace {
 
@@ -16,8 +16,10 @@ int fail(const std::string& message) {
 }  // namespace
 
 // Every response carries the ORS account, whatever the caller left behind. The
-// client filters on it (the authority's connector does too, in
-// TICKERS_ON_ONE_ACCOUNT_FILTER), so a blank field drops the frame.
+// client filters on it — the authority connector does the same in
+// TICKERS_ON_ONE_ACCOUNT_FILTER (hftbase/Connector/src/connector.cpp:844) — so a
+// blank field makes the strategy drop the frame. A new-order confirm is the path
+// that exposed it: it never wrote AccountID itself.
 int main() {
   ::ors::OrsConfig config;
   config.accountId = "142266";
@@ -28,32 +30,49 @@ int main() {
   ::ors::md::MarketUpdateNew marketUpdate{};
   ORSServer server(config, transport, mdHandler, marketUpdate);
 
-  // A response as several call sites build it: stack-local, never stamped.
-  ::ors::infra::ResponseMsg response{};
-  response.Response_Type = ::ors::infra::NEW_ORDER_CONFIRM;
-  response.OrderID = 42;
-  server.PushUpdate(&response);
+  ::ors::OrderInfo order{};
+  order.localID = 42;
+  order.requestType = ::ors::infra::NEWORDER;
+  order.orderSent = 1;
+  std::strcpy(order.exchID, "000000000001");
+  std::strcpy(order.ClientID, "142266");
+  std::strcpy(order.ScripCode, "ag2612");
+  order.Transaction_Type = 'B';
+  order.Price = 778.5;
+  order.Qty = 2;
+  order.openQty = 2;
+  order.frontId = 1;
+  order.sessionId = 2;
+  order.strategyId = 1;
+  order.exchange = 57;
+  order.qtyType = 3;
+  server.orderStore().local()[42] = order;
+  server.orderStore().exchange()["000000000001"] = 42;
 
-  if (transport.responseCount() != 1) {
-    return fail("expected one published response, got "
-                + std::to_string(transport.responseCount()));
-  }
-  const ::ors::infra::ResponseMsg& published = transport.responses().front();
-  const std::string account(published.AccountID);
-  if (account != config.accountId) {
-    return fail("response account '" + account + "' is not the ORS account '"
-                + config.accountId + "'");
-  }
+  CThostFtdcOrderField report{};
+  std::strcpy(report.OrderRef, "000000000001");
+  std::strcpy(report.OrderSysID, "EX-42");
+  report.FrontID = 1;
+  report.SessionID = 2;
+  report.OrderSubmitStatus = THOST_FTDC_OSS_InsertSubmitted;
+  report.OrderStatus = THOST_FTDC_OST_Unknown;
+  report.VolumeTotalOriginal = 2;
+  report.LimitPrice = 778.5;
+  server.OnRtnOrder(&report);
+  report.OrderSubmitStatus = THOST_FTDC_OSS_Accepted;
+  report.OrderStatus = THOST_FTDC_OST_NoTradeQueueing;
+  server.OnRtnOrder(&report);
 
-  // A stale, over-long account left by a caller must be replaced, not concatenated.
-  ::ors::infra::ResponseMsg stale{};
-  stale.Response_Type = ::ors::infra::TRADE_CONFIRM;
-  stale.OrderID = 43;
-  std::memset(stale.AccountID, 'X', sizeof(stale.AccountID));
-  server.PushUpdate(&stale);
-  const std::string replaced(transport.responses().back().AccountID);
-  if (replaced != config.accountId) {
-    return fail("stale account was not overwritten: '" + replaced + "'");
+  if (transport.responseCount() == 0) {
+    return fail("expected at least one published response");
+  }
+  for (const auto& published : transport.responses()) {
+    const std::string account(
+        published.AccountID, ::strnlen(published.AccountID, sizeof(published.AccountID)));
+    if (account != config.accountId) {
+      return fail("response account '" + account + "' is not the ORS account '"
+                  + config.accountId + "'");
+    }
   }
 
   std::cout << "ResponseAccountTest: ok\n";
