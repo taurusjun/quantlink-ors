@@ -19,14 +19,14 @@ int fail(const std::string& message) {
 // client filters on it (the authority's connector does too, in
 // TICKERS_ON_ONE_ACCOUNT_FILTER), so a blank field drops the frame.
 int main() {
-  ::ors::OrsConfig config{};
+  ::ors::OrsConfig config;
   config.accountId = "142266";
   config.venueId = "SIMNOW";
   config.orsId = "ors-test";
   ::ors::InMemoryOrsTransport transport;
-  ::ors::MDHandler mdHandler(transport);
+  MDHandler mdHandler(transport);
   ::ors::md::MarketUpdateNew marketUpdate{};
-  ::ors::ORSServer server(config, transport, mdHandler, marketUpdate);
+  ORSServer server(config, transport, mdHandler, marketUpdate);
 
   // A response as several call sites build it: stack-local, never stamped.
   ::ors::infra::ResponseMsg response{};
